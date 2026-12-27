@@ -59,7 +59,6 @@ const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
   groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
-  contentWatermark: '',
   apiKeys: [],
   updatedAt: null
 };
@@ -164,36 +163,49 @@ app.delete('/api/content/library', (_req, res) => {
   res.json({ ok: true, removed, total: 0 });
 });
 app.post('/api/content/upload', (req, res) => {
-  contentUpload.array('photos', 100)(req, res, async (error) => {
+  contentUpload.array('photos', 100)(req, res, (error) => {
     if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
-    const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret);
-    const apiKey = geminiKey?.secret;
-    if (!apiKey) return res.status(503).json({ error: 'API Manager में Google Gemini की API key पहले Add करें।' });
-    const added = [], duplicates = [], failed = [];
+    const added = [], duplicates = [];
     for (const file of (req.files || [])) {
       const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
       if (contentLibrary.some(item => item.hash === hash)) { duplicates.push(file.originalname); continue; }
+      const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
+      const filename = hash + ext;
       try {
-        const base64 = file.buffer.toString('base64');
-        const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve the original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent, or add any text. If there is no readable text, return exactly [NO_TEXT]. Return only the transcription.';
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.mimetype, data: base64 } }] }], generationConfig: { temperature: 0 } })
-        });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR request failed.');
-        const caption = String(payload.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim() || '');
-        if (!caption || caption === '[NO_TEXT]') throw new Error('No readable text found in image.');
-        const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
-        const filename = hash + ext;
         fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer, { flag: 'wx' });
-        const item = { id: hash, hash, filename, caption, status: 'ready', addedAt: new Date().toISOString() };
-        contentLibrary.push(item); added.push({ id: item.id, caption: item.caption, status: item.status });
-      } catch (e) { failed.push({ name: file.originalname, error: e.message }); }
+        const item = { id: hash, hash, filename, caption: '', status: 'pending', addedAt: new Date().toISOString() };
+        contentLibrary.push(item); added.push(item.id);
+      } catch {}
     }
     writeContentLibrary(contentLibrary);
-    res.json({ ok: true, added: added.length, duplicates: duplicates.length, failed, total: contentLibrary.length });
+    res.json({ ok: true, added: added.length, duplicates: duplicates.length, total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
   });
+});
+app.post('/api/content/ocr', async (_req, res) => {
+  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret);
+  if (!geminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
+  const pending = contentLibrary.filter(item => item.status === 'pending');
+  let processed = 0, failed = 0;
+  for (const item of pending) {
+    try {
+      const filePath = path.join(CONTENT_DIR, item.filename);
+      const buffer = fs.readFileSync(filePath);
+      const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
+      const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent or add text. If no readable text, return exactly [NO_TEXT]. Return only transcription.';
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const caption = String(payload.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim() || '');
+      if (!caption || caption === '[NO_TEXT]') { item.status='no-text'; item.caption=''; }
+      else { item.caption=caption; item.status='ready'; }
+      processed++;
+    } catch (error) { item.status='error'; item.error=String(error.message || 'OCR failed').slice(0,300); failed++; }
+  }
+  writeContentLibrary(contentLibrary);
+  res.json({ok:true,processed,failed,pending:contentLibrary.filter(x=>x.status==='pending').length,total:contentLibrary.length});
 });
 
 app.get('/api/whatsapp/groups', async (_req, res) => {
@@ -309,13 +321,6 @@ app.put('/api/watermark', (req, res) => {
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ ok: true, watermark: settings.watermark });
-});
-
-app.put('/api/content/watermark', (req, res) => {
-  settings.contentWatermark = String(req.body?.text || '').trim().slice(0, 240);
-  settings.updatedAt = new Date().toISOString();
-  writeSettings(settings);
-  res.json({ ok: true, watermark: settings.contentWatermark });
 });
 
 app.get('/api/whatsapp/status', async (_req, res) => {
