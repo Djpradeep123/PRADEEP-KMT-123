@@ -1,0 +1,167 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import pino from 'pino';
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState
+} from '@whiskeysockets/baileys';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.join(__dirname, 'data');
+const SESSION_DIR = path.join(__dirname, '.sessions');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(SESSION_DIR, { recursive: true });
+
+const defaults = {
+  modes: { manual: false, ai: false, content: false, media: false },
+  groups: [],
+  watermark: '',
+  apiKeys: [],
+  updatedAt: null
+};
+
+function readSettings() {
+  try {
+    return { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+  } catch {
+    return structuredClone(defaults);
+  }
+}
+
+function writeSettings(next) {
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 });
+}
+
+let settings = readSettings();
+let waSocket = null;
+let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
+let pairingInProgress = false;
+
+app.use(express.json({ limit: '2mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
+});
+
+app.get('/api/settings', (_req, res) => {
+  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, status: item.status || 'not-verified' })) };
+  res.json(safe);
+});
+
+app.patch('/api/modes/:mode', (req, res) => {
+  const allowed = ['manual', 'ai', 'content', 'media'];
+  const { mode } = req.params;
+  if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
+    return res.status(400).json({ error: 'Invalid mode or enabled value.' });
+  }
+  settings.modes[mode] = req.body.enabled;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, mode, enabled: settings.modes[mode] });
+});
+
+app.put('/api/watermark', (req, res) => {
+  const value = String(req.body?.text || '').trim().slice(0, 240);
+  settings.watermark = value;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, watermark: settings.watermark });
+});
+
+app.get('/api/whatsapp/status', (_req, res) => res.json(waStatus));
+
+async function connectWhatsAppForPairing(phoneNumber) {
+  if (pairingInProgress) throw new Error('A pairing request is already in progress.');
+  pairingInProgress = true;
+  waStatus = { ...waStatus, state: 'connecting', lastError: null };
+
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    const { version } = await fetchLatestBaileysVersion();
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: ['Pradeep KMT', 'Chrome', '1.0.0']
+    });
+    waSocket = sock;
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
+      if (connection === 'open') {
+        waStatus = {
+          connected: true,
+          state: 'connected',
+          phone: sock.user?.id?.split(':')[0] || phoneNumber,
+          lastError: null
+        };
+      } else if (connection === 'close') {
+        const code = lastDisconnect?.error?.output?.statusCode;
+        waStatus = {
+          connected: false,
+          state: 'disconnected',
+          phone: null,
+          lastError: code ? `WhatsApp disconnected (code ${code}).` : 'WhatsApp connection closed.'
+        };
+        if (code !== DisconnectReason.loggedOut) {
+          // Reconnection is intentionally left to an explicit dashboard action.
+        }
+      }
+    });
+
+    const code = await sock.requestPairingCode(phoneNumber);
+    return code;
+  } finally {
+    pairingInProgress = false;
+  }
+}
+
+app.post('/api/whatsapp/pair', async (req, res) => {
+  const raw = String(req.body?.phone || '');
+  const phone = raw.replace(/[^0-9]/g, '');
+  if (phone.length < 8 || phone.length > 15) {
+    return res.status(400).json({ error: 'Enter a valid phone number with country code.' });
+  }
+  if (waStatus.connected) {
+    return res.status(409).json({ error: 'A WhatsApp account is already connected. Disconnect it first to link another account.' });
+  }
+
+  try {
+    const code = await connectWhatsAppForPairing(phone);
+    res.json({
+      ok: true,
+      code,
+      message: 'On the phone number owner’s WhatsApp, open Linked devices > Link a device > Link with phone number and enter this code.'
+    });
+  } catch (error) {
+    waStatus = { connected: false, state: 'error', phone: null, lastError: error.message };
+    res.status(500).json({ error: error.message || 'Could not create pairing code.' });
+  }
+});
+
+app.post('/api/whatsapp/disconnect', async (_req, res) => {
+  try {
+    if (waSocket) {
+      await waSocket.logout();
+      waSocket = null;
+    }
+    waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
+});
