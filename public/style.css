@@ -208,3 +208,12 @@ body.modal-open{overflow:hidden}
  .wa-profile-info .eyebrow{font-size:10px;letter-spacing:.08em}
  .wa-profile-info h2{font-size:18px}
 }
+
+/* Global watermark editor: preserve user-entered multiline Unicode exactly */
+.watermark-editor textarea#watermark-text{
+  display:block;width:100%;min-height:230px;resize:vertical;box-sizing:border-box;
+  padding:18px;border:1px solid var(--border);border-radius:16px;
+  background:#0d151e;color:var(--text);font:600 17px/1.65 inherit;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.watermark-editor .primary-button{margin-top:14px}
