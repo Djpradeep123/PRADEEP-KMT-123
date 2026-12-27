@@ -61,7 +61,6 @@ async function loadSettings() {
       updateModeStatus(mode, !!enabled);
     }
     $('#watermark-text').value = data.watermark || '';
-    $('#watermark-preview').textContent = data.watermark || 'Your watermark';
     $('#posting-gap').value = data.postingGapSeconds ?? 0;
     $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
@@ -101,10 +100,8 @@ $('#save-watermark').addEventListener('click', async () => {
   const text = $('#watermark-text').value.trim();
   const response = await fetch('/api/watermark', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
   const result = await response.json();
-  $('#watermark-preview').textContent = result.watermark || 'Your watermark';
   $('#watermark-note').textContent = 'Watermark setting saved.';
 });
-$('#watermark-text').addEventListener('input', () => $('#watermark-preview').textContent = $('#watermark-text').value || 'Your watermark');
 
 const uniqueShayariItems = new Set();
 function parseNumberedItems(value) {
