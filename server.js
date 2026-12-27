@@ -225,7 +225,30 @@ app.put('/api/watermark', (req, res) => {
   res.json({ ok: true, watermark: settings.watermark });
 });
 
-app.get('/api/whatsapp/status', (_req, res) => res.json(waStatus));
+app.get('/api/whatsapp/status', async (_req, res) => {
+  // Prefer the live socket identity over a stale status snapshot.
+  const liveUser = waSocket?.user;
+  if (liveUser?.id) {
+    const rawId = String(liveUser.id);
+    const phone = rawId.split('@')[0].split(':')[0].replace(/\\D/g, '');
+    let profilePic = waStatus.profilePic || null;
+    if (!profilePic) {
+      try { profilePic = await waSocket.profilePictureUrl(rawId, 'image'); } catch {}
+    }
+    waStatus = {
+      ...waStatus,
+      connected: true,
+      state: 'connected',
+      phone: phone || waStatus.phone || null,
+      name: liveUser.name || liveUser.verifiedName || liveUser.notify || waStatus.name || 'WhatsApp account',
+      profilePic,
+      lastSeen: waStatus.lastSeen || new Date().toISOString(),
+      lastError: null
+    };
+  }
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.json(waStatus);
+});
 
 async function connectWhatsAppForPairing(phoneNumber) {
   if (pairingInProgress) throw new Error('A pairing request is already in progress.');
