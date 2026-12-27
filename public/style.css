@@ -26,3 +26,8 @@
   .two-col .panel p{font-size:11px;line-height:1.35}
   .two-col .primary-button,.two-col .secondary-button{padding:9px 10px;font-size:11px}
 }
+
+.wa-profile{min-height:112px}
+.wa-account-state{font-size:10px!important;font-weight:800;letter-spacing:.12em;color:#ffbd68;margin-top:8px!important}
+.wa-account-state.connected{color:var(--green)}
+@media(max-width:600px){.wa-profile{padding:13px 14px;min-height:100px}.wa-profile h2{font-size:18px}.wa-profile .welcome-icon{font-size:30px}}
