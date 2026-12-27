@@ -1,0 +1,719 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import pino from 'pino';
+import multer from 'multer';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState
+} from '@whiskeysockets/baileys';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.join(__dirname, 'data');
+const SESSION_DIR = path.join(__dirname, '.sessions');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
+const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
+const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
+const CONTENT_DIR = path.join(__dirname, 'uploads', 'content');
+const CONTENT_INDEX_FILE = path.join(DATA_DIR, 'content-library.json');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(SESSION_DIR, { recursive: true });
+fs.mkdirSync(LIBRARY_DIR, { recursive: true });
+fs.mkdirSync(CONTENT_DIR, { recursive: true });
+fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
+
+function readPhotoLibrary() {
+  try { return JSON.parse(fs.readFileSync(LIBRARY_INDEX_FILE, 'utf8')); } catch { return []; }
+}
+function writePhotoLibrary(items) {
+  fs.writeFileSync(LIBRARY_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 });
+}
+let photoLibrary = readPhotoLibrary();
+function readContentLibrary() { try { return JSON.parse(fs.readFileSync(CONTENT_INDEX_FILE, 'utf8')); } catch { return []; } }
+function writeContentLibrary(items) { fs.writeFileSync(CONTENT_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 }); }
+let contentLibrary = readContentLibrary();
+const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
+    filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, and HEIC photos are allowed.'))
+});
+app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
+
+const defaults = {
+  modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
+  groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
+  watermark: '',
+  apiKeys: [],
+  updatedAt: null
+};
+
+function readSettings() {
+  try {
+    return { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+  } catch {
+    return structuredClone(defaults);
+  }
+}
+
+function writeSettings(next) {
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 });
+}
+
+let settings = readSettings();
+let waSocket = null;
+let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
+let pairingInProgress = false;
+let controlBusy = false;
+const CONTROL_PROCESS = 'pradeep-kmt-123';
+const runCommand = (cmd, args, timeout=60000) => execFileAsync(cmd, args, {cwd:__dirname, timeout, maxBuffer:1048576});
+async function pm2Info() {
+  try { const r=await runCommand('pm2',['jlist']); const list=JSON.parse(r.stdout||'[]'); const p=list.find(x=>x.name===CONTROL_PROCESS); return {running:p?.pm2_env?.status==='online',status:p?.pm2_env?.status||'stopped'}; }
+  catch(e) { return {running:false,status:'pm2-unavailable',error:e.message}; }
+}
+
+app.use(express.json({ limit: '2mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+
+app.get('/api/library/manual', (_req, res) => {
+  res.json({ items: photoLibrary, total: photoLibrary.length });
+});
+
+app.delete('/api/library/manual', (_req, res) => {
+  let removed = 0;
+  for (const item of photoLibrary) {
+    if (item.filename && path.basename(item.filename) === item.filename) {
+      try { fs.rmSync(path.join(LIBRARY_DIR, item.filename), { force: true }); removed++; } catch {}
+    }
+  }
+  photoLibrary = [];
+  writePhotoLibrary(photoLibrary);
+  res.json({ ok: true, removed, total: 0 });
+});
+
+app.post('/api/library/manual', (req, res) => {
+  photoUpload.array('photos', 100)(req, res, (error) => {
+    if (error) return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Each photo must be 15 MB or smaller.' : (error.message || 'Photo upload failed.') });
+    (async () => {
+      const added = [];
+      const duplicates = [];
+      const rejected = [];
+      const batchHashes = new Set();
+      for (const file of (req.files || [])) {
+        try {
+          if (!file.mimetype.startsWith('image/')) {
+            rejected.push(file.originalname);
+            fs.rmSync(file.path, { force: true });
+            continue;
+          }
+          const buffer = fs.readFileSync(file.path);
+          const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+          if (batchHashes.has(hash)) {
+            duplicates.push(file.originalname);
+            fs.rmSync(file.path, { force: true });
+            continue;
+          }
+          batchHashes.add(hash);
+          const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heif' };
+          const filename = hash + (extByMime[file.mimetype] || '.img');
+          const destination = path.join(LIBRARY_DIR, filename);
+          if (fs.existsSync(destination)) fs.rmSync(file.path, { force: true });
+          else fs.renameSync(file.path, destination);
+          const item = { id: hash, hash, filename, name: path.basename(file.originalname).slice(0, 180), url: '/media/manual/' + filename, size: file.size, type: file.mimetype, addedAt: new Date().toISOString() };
+          photoLibrary.push(item);
+          added.push(item);
+        } catch {
+          fs.rmSync(file.path, { force: true });
+          rejected.push(file.originalname);
+        }
+      }
+      writePhotoLibrary(photoLibrary);
+      res.json({ ok: true, added, duplicates, rejected, total: photoLibrary.length });
+    })().catch((err) => res.status(500).json({ error: err.message || 'Could not save photos.' }));
+  });
+});
+
+
+app.get('/api/content/library', (_req, res) => {
+  res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status, sentGroups }) => ({ id, caption, status, sentGroups })) });
+});
+app.delete('/api/content/library', (_req, res) => {
+  let removed = 0;
+  for (const item of contentLibrary) {
+    if (item.filename && path.basename(item.filename) === item.filename) {
+      try { fs.rmSync(path.join(CONTENT_DIR, item.filename), { force: true }); removed++; } catch {}
+    }
+  }
+  contentLibrary = [];
+  writeContentLibrary(contentLibrary);
+  res.json({ ok: true, removed, total: 0 });
+});
+app.post('/api/content/upload', (req, res) => {
+  contentUpload.array('photos', 100)(req, res, (error) => {
+    if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
+    const added = [], duplicates = [];
+    const batchHashes = new Set();
+    for (const file of (req.files || [])) {
+      const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+      if (batchHashes.has(hash)) { duplicates.push(file.originalname); continue; }
+      batchHashes.add(hash);
+      const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
+      const id = crypto.randomUUID();
+      const filename = hash + '-' + id + ext;
+      try {
+        fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer);
+        const item = { id, hash, filename, caption: '', status: 'pending', addedAt: new Date().toISOString() };
+        contentLibrary.push(item); added.push(item.id);
+      } catch {}
+    }
+    writeContentLibrary(contentLibrary);
+    res.json({ ok: true, added: added.length, duplicates: duplicates.length, total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
+  });
+});
+app.post('/api/content/ocr', async (_req, res) => {
+  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret);
+  if (!geminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
+  const pending = contentLibrary.filter(item => item.status === 'pending');
+  let processed = 0, failed = 0;
+  for (const item of pending) {
+    try {
+      const filePath = path.join(CONTENT_DIR, item.filename);
+      const buffer = fs.readFileSync(filePath);
+      const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
+      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Do not translate, rewrite, correct, summarize, or invent. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const caption = String(payload.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim() || '');
+      if (!caption || caption === '[NO_TEXT]') { item.status='no-text'; item.caption=''; }
+      else { item.caption=caption; item.status='ready'; }
+      processed++;
+    } catch (error) { item.status='error'; item.error=String(error.message || 'OCR failed').slice(0,300); failed++; }
+  }
+  writeContentLibrary(contentLibrary);
+  res.json({ok:true,processed,failed,pending:contentLibrary.filter(x=>x.status==='pending').length,total:contentLibrary.length});
+});
+
+let contentPostingBusy = false;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function runContentPostingCycle() {
+  if (contentPostingBusy || !settings.modes.content || !waStatus.connected || !waSocket) return;
+  const groups = Array.isArray(settings.postingGroups) ? settings.postingGroups : [];
+  if (!groups.length) return;
+  const now = Date.now();
+  const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
+  if (!item) return;
+  contentPostingBusy = true;
+  try {
+    if (!item.caption) {
+      const geminiKey = settings.apiKeys.find(key => String(key.provider).toLowerCase().includes('gemini') && key.secret);
+      if (!geminiKey) throw new Error('API Manager में Gemini key नहीं मिली। Content posting रुकी हुई है।');
+      const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
+      const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
+      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Do not translate, rewrite, correct, summarize, or invent. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
+      if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
+      item.caption = extracted;
+    }
+    item.status = 'sending';
+    item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
+    writeContentLibrary(contentLibrary);
+    const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
+    const caption = [item.caption, settings.watermark].filter(Boolean).join('\n\n');
+    for (const groupId of groups) {
+      if (item.sentGroups.includes(groupId)) continue;
+      if (!settings.modes.content || !waStatus.connected || !waSocket) break;
+      await waSocket.sendMessage(groupId, { image: imageBuffer, caption });
+      item.sentGroups.push(groupId);
+      writeContentLibrary(contentLibrary);
+      const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
+      if (gap) await sleep(gap * 1000);
+    }
+    if (groups.every(id => item.sentGroups.includes(id))) {
+      const completedName = item.filename;
+      contentLibrary = contentLibrary.filter(entry => entry.id !== item.id);
+      writeContentLibrary(contentLibrary);
+      try { await fs.promises.rm(path.join(CONTENT_DIR, completedName), { force: true }); } catch {}
+      console.log('[Content] Photo delivered to every selected group and removed from the queue.');
+    } else {
+      item.status = 'ready';
+      writeContentLibrary(contentLibrary);
+    }
+  } catch (error) {
+    item.status = 'error';
+    item.error = String(error.message || 'Content posting failed').slice(0, 300);
+    item.nextRetryAt = new Date(Date.now() + 30000).toISOString();
+    writeContentLibrary(contentLibrary);
+    console.error('[Content] Posting failed; item retained for retry:', item.error);
+  } finally { contentPostingBusy = false; }
+}
+
+app.get('/api/whatsapp/groups', async (_req, res) => {
+  if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
+  try {
+    const groups = await waSocket.groupFetchAllParticipating();
+    const list = Object.entries(groups).map(([id, group]) => ({
+      id,
+      name: group.subject || 'Unnamed group',
+      participants: Array.isArray(group.participants) ? group.participants.length : 0
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    res.json({ groups: list });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Could not load WhatsApp groups.' });
+  }
+});
+
+app.put('/api/group-settings', (req, res) => {
+  const postingGroups = Array.isArray(req.body?.postingGroups) ? req.body.postingGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
+  const autoReplyGroups = Array.isArray(req.body?.autoReplyGroups) ? req.body.autoReplyGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
+  const gap = Number(req.body?.postingGapSeconds);
+  if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({ error: 'Posting gap must be between 0 and 20 seconds.' });
+  settings.postingGroups = postingGroups;
+  settings.autoReplyGroups = autoReplyGroups;
+  settings.postingGapSeconds = gap;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: gap });
+});
+
+app.put('/api/auto-reply-settings', (req, res) => {
+  const percentage = Number(req.body?.percentage);
+  if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
+    return res.status(400).json({ error: 'Reply percentage must be between 0 and 100.' });
+  }
+  settings.autoReplyPercentage = percentage;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, autoReplyPercentage: percentage });
+});
+
+app.get('/api/control/status', async (_req,res) => {
+ try {
+  const b=await runCommand('git',['branch','--show-current']);
+  const v=await runCommand('git',['rev-parse','--short','HEAD']);
+  let behind=0; try { await runCommand('git',['fetch','origin','main'],45000); const n=await runCommand('git',['rev-list','--count','HEAD..origin/main']); behind=Number(n.stdout.trim())||0; } catch {}
+  res.json({ok:true,branch:b.stdout.trim(),revision:v.stdout.trim(),behind,busy:controlBusy,process:await pm2Info()});
+ } catch(e) { res.status(500).json({error:e.message}); }
+});
+app.post('/api/control/update', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'}); controlBusy=true;
+ try { const st=await runCommand('git',['status','--porcelain']); if(st.stdout.trim()) return res.status(409).json({error:'Local changes exist. Back them up or commit them before updating.'});
+  await runCommand('git',['fetch','origin','main'],45000); const n=await runCommand('git',['rev-list','--count','HEAD..origin/main']);
+  if(!(Number(n.stdout.trim())>0)) return res.json({ok:true,message:'Already up to date.',updated:false});
+  const p=await runCommand('git',['pull','--ff-only','origin','main'],90000); res.json({ok:true,message:'Update downloaded. Restart to apply it.',output:(p.stdout+p.stderr).slice(-2500),updated:true});
+ } catch(e) { res.status(500).json({error:(e.stderr||e.message||'Update failed').slice(-2500)}); } finally { controlBusy=false; }
+});
+app.post('/api/control/start', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'}); controlBusy=true;
+ try { const p=await pm2Info(); if(p.running) return res.json({ok:true,message:'Bot is already running.'});
+  await runCommand('pm2',['start',path.join(__dirname,'server.js'),'--name',CONTROL_PROCESS],30000); res.json({ok:true,message:'Started under PM2.'});
+ } catch(e) { res.status(500).json({error:'PM2 is required. Start the dashboard under PM2 first. '+(e.stderr||e.message)}); } finally {controlBusy=false;}
+});
+app.post('/api/control/restart', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'});
+ const p=await pm2Info(); if(!p.running) return res.status(409).json({error:'The dashboard is not managed by PM2 yet. Set it up under PM2 first.'});
+ res.json({ok:true,message:'Restarting. Reopen the dashboard shortly.'});
+ setTimeout(()=>runCommand('pm2',['restart',CONTROL_PROCESS,'--update-env'],30000).catch(e=>console.error(e.message)),300);
+});
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
+});
+
+app.get('/api/settings', (_req, res) => {
+  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
+  res.json(safe);
+});
+
+async function verifyProviderKey(provider, secret) {
+  const name = provider.toLowerCase();
+  if (name.includes('gemini')) {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(secret), {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'Gemini verification failed.');
+    if (!data.candidates?.length) throw new Error('Gemini did not return a valid test response.');
+    return 'active';
+  }
+  if (name.includes('openai')) {
+    const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret}});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'OpenAI verification failed.');
+    return 'active';
+  }
+  return 'unverified';
+}
+app.post('/api/keys', async (req, res) => {
+  const provider = String(req.body?.provider || '').trim().slice(0, 40);
+  const secret = String(req.body?.secret || '').trim();
+  if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
+  if (settings.apiKeys.some(item => item.secret === secret)) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
+  const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
+  const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
+  let status = 'unverified', healthMessage = '';
+  try { status = await verifyProviderKey(provider, secret); }
+  catch (error) { status = 'invalid'; healthMessage = String(error.message || 'Verification failed').slice(0, 240); }
+  const item = { id: crypto.randomUUID(), provider, label, secret, status, healthMessage, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+  settings.apiKeys.push(item); settings.updatedAt = new Date().toISOString(); writeSettings(settings);
+  res.json({ ok: true, key: { id:item.id, provider:item.provider, label:item.label, status:item.status, healthMessage:item.healthMessage } });
+});
+app.post('/api/keys/:id/check', async (req, res) => {
+  const item = settings.apiKeys.find(key => key.id === req.params.id);
+  if (!item) return res.status(404).json({error:'API key नहीं मिली।'});
+  try { item.status = await verifyProviderKey(item.provider, item.secret); item.healthMessage=''; }
+  catch (error) { item.status='invalid'; item.healthMessage=String(error.message || 'Verification failed').slice(0,240); }
+  item.checkedAt = new Date().toISOString(); settings.updatedAt=new Date().toISOString(); writeSettings(settings);
+  res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,checkedAt:item.checkedAt}});
+});
+app.delete('/api/keys/:id', (req, res) => {
+  const before = settings.apiKeys.length;
+  settings.apiKeys = settings.apiKeys.filter(item => item.id !== req.params.id);
+  if (settings.apiKeys.length === before) return res.status(404).json({ error: 'API key नहीं मिली।' });
+  settings.updatedAt = new Date().toISOString(); writeSettings(settings);
+  res.json({ ok: true });
+});
+
+function validatePostingMode(mode) {
+  if (!waStatus.connected || !waSocket) return 'WhatsApp कनेक्ट नहीं है। पहले WhatsApp कनेक्ट करें।';
+  if (!Array.isArray(settings.postingGroups) || settings.postingGroups.length === 0) return 'कोई Posting Group चुना नहीं है। पहले Groups चुनें।';
+  if (!String(settings.watermark || '').trim()) return 'Global Watermark खाली है। पहले Watermark सेव करें।';
+  if (mode === 'content') {
+    if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
+    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
+    if (!contentLibrary.some(item => ['pending','ready','sending','error'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
+    return null;
+  }
+  if (mode === 'manual') return 'Manual Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  if (mode === 'ai') return 'AI Generation/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  if (mode === 'media') return 'Media Upload/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  return null;
+}
+app.patch('/api/modes/:mode', (req, res) => {
+  const allowed = ['manual', 'ai', 'content', 'media', 'autoReply'];
+  const { mode } = req.params;
+  if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
+    return res.status(400).json({ error: 'Invalid mode or enabled value.' });
+  }
+  if (req.body.enabled && ['manual','ai','content','media'].includes(mode)) {
+    const reason = validatePostingMode(mode);
+    if (reason) return res.status(409).json({ ok:false, mode, enabled:false, error:reason });
+  }
+  const wasEnabled = !!settings.modes[mode];
+  settings.modes[mode] = req.body.enabled;
+  if (mode === 'content' && req.body.enabled && !wasEnabled) {
+    for (const item of contentLibrary) if (item.status === 'error') { item.status = item.caption ? 'ready' : 'pending'; delete item.nextRetryAt; }
+    writeContentLibrary(contentLibrary);
+  }
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, mode, enabled: settings.modes[mode] });
+});
+
+app.put('/api/watermark', (req, res) => {
+  const value = String(req.body?.text || '').trim().slice(0, 240);
+  settings.watermark = value;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, watermark: settings.watermark });
+});
+
+app.get('/api/whatsapp/status', async (_req, res) => {
+  // Prefer the live socket identity over a stale status snapshot.
+  const liveUser = waSocket?.user;
+  if (liveUser?.id) {
+    const rawId = String(liveUser.id);
+    const phone = rawId.split('@')[0].split(':')[0].replace(/\\D/g, '');
+    let profilePic = waStatus.profilePic || null;
+    if (!profilePic) {
+      try { profilePic = await waSocket.profilePictureUrl(rawId, 'image'); } catch {}
+    }
+    waStatus = {
+      ...waStatus,
+      connected: true,
+      state: 'connected',
+      phone: phone || waStatus.phone || null,
+      name: liveUser.name || liveUser.verifiedName || liveUser.notify || waStatus.name || 'WhatsApp account',
+      profilePic,
+      lastSeen: waStatus.lastSeen || new Date().toISOString(),
+      lastError: null
+    };
+  }
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.json(waStatus);
+});
+
+async function connectWhatsAppForPairing(phoneNumber) {
+  if (pairingInProgress) throw new Error('A pairing request is already in progress.');
+  pairingInProgress = true;
+  waStatus = { ...waStatus, state: 'connecting', lastError: null };
+  let reconnecting = false;
+
+  const socketOptions = async (state) => {
+    const { version } = await fetchLatestBaileysVersion();
+    return makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: ['प्रदीप केएमटी', 'Chrome', '1.0.0'],
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+      markOnlineOnConnect: true
+    });
+  };
+
+  const attachSocketEvents = (sock, saveCreds) => {
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
+      if (isNewLogin) {
+        console.log('[WhatsApp] New login credentials received.');
+      }
+      if (connection === 'open') {
+        let profilePic = null;
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
+        waSocket = sock;
+        waStatus = {
+          connected: true,
+          state: 'connected',
+          phone: sock.user?.id?.split(':')[0] || phoneNumber,
+          name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic,
+          lastSeen: new Date().toISOString(),
+          lastError: null
+        };
+        console.log('[WhatsApp] Connection opened successfully.');
+      } else if (connection === 'close') {
+        const code = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
+        const message = code
+          ? `WhatsApp closed the connection (status ${code}): ${reason}`
+          : `WhatsApp closed the connection: ${reason}`;
+        console.error('[WhatsApp] connection closed:', message);
+
+        if (waSocket === sock) waSocket = null;
+        if (code === DisconnectReason.restartRequired && !reconnecting) {
+          reconnecting = true;
+          waStatus = { connected: false, state: 'reconnecting', phone: phoneNumber, lastError: null };
+          console.log('[WhatsApp] Restart required after pairing; reconnecting with saved credentials.');
+          setTimeout(async () => {
+            try {
+              const latest = await useMultiFileAuthState(SESSION_DIR);
+              if (!latest.state.creds.registered) {
+                throw new Error('WhatsApp did not save the new login credentials. Please reset the session and pair again.');
+              }
+              const nextSock = await socketOptions(latest.state);
+              waSocket = nextSock;
+              attachSocketEvents(nextSock, latest.saveCreds);
+            } catch (error) {
+              reconnecting = false;
+              waStatus = { connected: false, state: 'error', phone: null, lastError: error.message };
+              console.error('[WhatsApp] reconnect after pairing failed:', error.message);
+            }
+          }, 500);
+          return;
+        }
+
+        waStatus = {
+          connected: false,
+          state: 'disconnected',
+          phone: null,
+          name: null,
+          profilePic: null,
+          lastError: message
+        };
+      }
+    });
+  };
+
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    if (state.creds.registered) {
+      throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
+    }
+    const sock = await socketOptions(state);
+    waSocket = sock;
+    attachSocketEvents(sock, saveCreds);
+
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (waSocket !== sock) throw new Error('WhatsApp socket closed before the pairing request. Please retry.');
+    waStatus = { connected: false, state: 'requesting-code', phone: phoneNumber, lastError: null };
+    const code = await Promise.race([
+      sock.requestPairingCode(phoneNumber),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code within 25 seconds. Check the internet connection and retry.')), 25000))
+    ]);
+    waStatus = { connected: false, state: 'pairing', phone: phoneNumber, lastError: null };
+    console.log('[WhatsApp] Pairing code generated successfully.');
+    return code;
+  } catch (error) {
+    if (waSocket) {
+      try { waSocket.end(error); } catch {}
+      waSocket = null;
+    }
+    throw error;
+  } finally {
+    pairingInProgress = false;
+  }
+}
+
+
+let restoreAttempt = 0;
+async function restoreWhatsAppSession() {
+  if (waSocket || pairingInProgress) return;
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    if (!state.creds.registered) {
+      console.log('[WhatsApp] No saved linked session found; waiting for manual pairing.');
+      return;
+    }
+    const { version } = await fetchLatestBaileysVersion();
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: ['प्रदीप केएमटी', 'Chrome', '1.0.0'],
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+      markOnlineOnConnect: true
+    });
+    waSocket = sock;
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
+      if (connection === 'open') {
+        restoreAttempt = 0;
+        let profilePic = null;
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
+        waStatus = {
+          connected: true,
+          state: 'connected',
+          phone: sock.user?.id?.split(':')[0] || null,
+          name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic,
+          lastSeen: new Date().toISOString(),
+          lastError: null
+        };
+        console.log('[WhatsApp] Saved session restored and connected.');
+      } else if (connection === 'close') {
+        const code = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
+        if (waSocket === sock) waSocket = null;
+        waStatus = {
+          connected: false,
+          state: code === DisconnectReason.restartRequired ? 'reconnecting' : 'disconnected',
+          phone: null,
+          name: null,
+          profilePic: null,
+          lastError: `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`
+        };
+        if (code === DisconnectReason.restartRequired && restoreAttempt < 3) {
+          restoreAttempt += 1;
+          setTimeout(() => restoreWhatsAppSession(), 1000 * restoreAttempt);
+        }
+      }
+    });
+  } catch (error) {
+    waSocket = null;
+    waStatus = { connected: false, state: 'error', phone: null, lastError: 'Saved WhatsApp session could not be restored: ' + error.message };
+    console.error('[WhatsApp] startup session restore failed:', error.message);
+  }
+}
+
+app.post('/api/whatsapp/pair', async (req, res) => {
+  const raw = String(req.body?.phone || '');
+  const phone = raw.replace(/[^0-9]/g, '');
+  if (phone.length < 8 || phone.length > 15) {
+    return res.status(400).json({ error: 'Enter a valid phone number with country code.' });
+  }
+  if (waStatus.connected) {
+    return res.status(409).json({ error: 'A WhatsApp account is already connected. Disconnect it first to link another account.' });
+  }
+
+  try {
+    const code = await connectWhatsAppForPairing(phone);
+    res.json({
+      ok: true,
+      code,
+      message: 'On the phone number owner’s WhatsApp, open Linked devices > Link a device > Link with phone number and enter this code.'
+    });
+  } catch (error) {
+    waStatus = { connected: false, state: 'error', phone: null, lastError: error.message };
+    res.status(500).json({ error: error.message || 'Could not create pairing code.' });
+  }
+});
+
+app.post('/api/whatsapp/disconnect', async (_req, res) => {
+  try {
+    // Keep a private local recovery copy before an explicit user-requested reset.
+    const backupRoot = path.join(__dirname, '.session-backups');
+    await fs.promises.mkdir(backupRoot, { recursive: true });
+    let backupPath = null;
+    try {
+      const entries = await fs.promises.readdir(SESSION_DIR);
+      if (entries.length) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        backupPath = path.join(backupRoot, `session-${stamp}`);
+        await fs.promises.cp(SESSION_DIR, backupPath, { recursive: true, errorOnExist: true });
+        const backups = (await fs.promises.readdir(backupRoot, { withFileTypes: true }))
+          .filter(entry => entry.isDirectory() && entry.name.startsWith('session-'))
+          .map(entry => entry.name)
+          .sort()
+          .reverse();
+        for (const stale of backups.slice(5)) {
+          await fs.promises.rm(path.join(backupRoot, stale), { recursive: true, force: true });
+        }
+      }
+    } catch (backupError) {
+      throw new Error('Session backup failed; reset was cancelled to protect your current login. ' + backupError.message);
+    }
+
+    if (waSocket) {
+      try { await waSocket.logout(); } catch {}
+      try { waSocket.end(new Error('WhatsApp session reset by user.')); } catch {}
+      waSocket = null;
+    }
+    await fs.promises.rm(SESSION_DIR, { recursive: true, force: true });
+    await fs.promises.mkdir(SESSION_DIR, { recursive: true });
+    waStatus = { connected: false, state: 'disconnected', phone: null, name: null, profilePic: null, lastError: null };
+    res.json({
+      ok: true,
+      message: 'WhatsApp session reset. A private local backup was saved before reset.',
+      backupSaved: !!backupPath
+    });
+  } catch (error) {
+    res.status(500).json({ error: 'Could not reset the WhatsApp session: ' + error.message });
+  }
+});
+
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
+  restoreWhatsAppSession();
+  setInterval(runContentPostingCycle, 3000);
+});
