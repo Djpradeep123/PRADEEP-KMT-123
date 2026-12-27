@@ -97,25 +97,20 @@ async function connectWhatsAppForPairing(phoneNumber) {
     });
     waSocket = sock;
     sock.ev.on('creds.update', saveCreds);
-    sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
+        let profilePic = null;
+        try {
+          profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
+        } catch {}
         waStatus = {
           connected: true,
           state: 'connected',
           phone: sock.user?.id?.split(':')[0] || phoneNumber,
           name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
-          profilePic: null,
+          profilePic,
+          lastSeen: new Date().toISOString(),
           lastError: null
-        };
-        try {
-          waStatus.profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
-        } catch {
-          waStatus.profilePic = null;
-        }
-        waStatus.lastSeen = new Date().toISOString();
-        /* profile details are refreshed whenever WhatsApp connects */
-        if (false) {
-          waStatus = {
         };
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
