@@ -140,6 +140,27 @@ function getIncomingMessageText(message) {
   const body = message?.message || {};
   return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
 }
+function normalizeWhatsAppJid(value) {
+  return String(value || '').replace(/:\d+(?=@)/, '');
+}
+function isMessageAddressedToAccount(sock, message) {
+  const ownIds = new Set([sock?.user?.id, sock?.user?.lid].map(normalizeWhatsAppJid).filter(Boolean));
+  if (!ownIds.size) return false;
+  const body = message?.message || {};
+  const context = body.extendedTextMessage?.contextInfo ||
+    body.imageMessage?.contextInfo ||
+    body.videoMessage?.contextInfo ||
+    body.documentMessage?.contextInfo ||
+    body.buttonsResponseMessage?.contextInfo ||
+    body.templateButtonReplyMessage?.contextInfo ||
+    body.listResponseMessage?.contextInfo || {};
+  const mentions = Array.isArray(context.mentionedJid) ? context.mentionedJid : [];
+  if (mentions.some(jid => ownIds.has(normalizeWhatsAppJid(jid)))) return true;
+  const quotedParticipant = normalizeWhatsAppJid(context.participant);
+  if (context.stanzaId && quotedParticipant && ownIds.has(quotedParticipant)) return true;
+  return false;
+}
+
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase();
   const patterns = [
@@ -195,6 +216,8 @@ async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
+  // Only respond when a group member explicitly mentions this account or replies to its message.
+  if (!isMessageAddressedToAccount(sock, message)) return;
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
@@ -202,8 +225,6 @@ async function handleAutoReplyMessage(sock, message) {
   if (!text || !key.id || autoReplySeen.has(key.id)) return;
   autoReplySeen.add(key.id);
   if (autoReplySeen.size > 1500) autoReplySeen.clear();
-  const percentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 50)));
-  if (Math.random() * 100 >= percentage) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
   if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
