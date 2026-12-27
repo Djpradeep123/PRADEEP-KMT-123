@@ -301,14 +301,14 @@ $('#request-code').addEventListener('click', async () => {
   button.disabled = true;
   button.textContent = 'Requesting…';
   $('#pair-message').textContent = 'Connecting to WhatsApp and requesting a pairing code…';
-  $('#pair-code').hidden = true;
+  $('#pair-code-wrap').hidden = true;
   try {
     const response = await fetch('/api/whatsapp/pair', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:digits})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Pairing failed');
     $('#pair-code').textContent = result.code;
-    $('#pair-code').hidden = false;
-    $('#pair-message').textContent = 'Code generated. On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number, then enter this code.';
+    $('#pair-code-wrap').hidden = false;
+    $('#pair-message').textContent = 'Use this code immediately on your phone: WhatsApp → Linked devices → Link a device → Link with phone number. If WhatsApp rejects it, request a fresh code and enter it right away.';
     await refreshWhatsApp();
   } catch (error) {
     $('#pair-message').textContent = error.message;
@@ -318,12 +318,31 @@ $('#request-code').addEventListener('click', async () => {
     button.textContent = 'Get pairing code';
   }
 });
+$('#copy-pair-code').addEventListener('click', async () => {
+  const code = $('#pair-code').textContent.trim();
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    $('#copy-pair-code').textContent = 'Copied ✓';
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = code;
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.appendChild(field);
+    field.select();
+    const copied = document.execCommand('copy');
+    field.remove();
+    $('#copy-pair-code').textContent = copied ? 'Copied ✓' : 'Select code to copy';
+  }
+  setTimeout(() => { $('#copy-pair-code').textContent = 'Copy code'; }, 2200);
+});
 $('#disconnect-wa').addEventListener('click', async () => {
   if (!await showConfirm({title:'Disconnect WhatsApp?',message:'The currently linked WhatsApp session will be disconnected from this dashboard.',confirmText:'Disconnect',icon:'!',danger:true})) return;
   const response = await fetch('/api/whatsapp/disconnect', {method:'POST'});
   const result = await response.json().catch(() => ({}));
   if (!response.ok) { $('#pair-message').textContent = result.error || 'Could not disconnect WhatsApp.'; return; }
-  $('#pair-code').hidden = true;
+  $('#pair-code-wrap').hidden = true;
   $('#pair-message').textContent = 'WhatsApp disconnected.';
   await refreshWhatsApp();
 });
