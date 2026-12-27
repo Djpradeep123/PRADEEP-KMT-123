@@ -61,7 +61,7 @@ let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
 let funTexts = readJsonArray(FUN_TEXT_FILE);
 let funPhoto = (() => { try { return JSON.parse(fs.readFileSync(FUN_PHOTO_FILE,'utf8')); } catch { return null; } })();
 const writeFunPhoto = value => fs.writeFileSync(FUN_PHOTO_FILE,JSON.stringify(value,null,2),{mode:0o600});
-const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun photo supports JPG, PNG, WEBP and GIF.'))});
+const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
 const mediaUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
 const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const photoUpload = multer({
@@ -343,22 +343,22 @@ app.post('/api/library/manual', (req, res) => {
 });
 
 
-app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name,kind:funPhoto.kind||'image'}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
 app.post('/api/fun/photo',(req,res)=>{
-  funPhotoUpload.single('photo')(req,res,async error=>{
-    if(error)return res.status(400).json({error:error.message||'Photo upload failed.'});
-    if(!req.file)return res.status(400).json({error:'Choose one photo first.'});
-    try{
-      const ext=({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif' })[req.file.mimetype]||'.jpg';
-      const filename='fun-'+crypto.randomUUID()+ext;
-      await fs.promises.writeFile(path.join(FUN_DIR,filename),req.file.buffer);
-      if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true});
-      funPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,addedAt:new Date().toISOString()};
-      writeFunPhoto(funPhoto);
-      res.json({ok:true,photo:{name:funPhoto.name}});
-    }catch(e){res.status(500).json({error:e.message||'Could not save Fun photo.'});}
-  });
-});
+   funPhotoUpload.single('photo')(req,res,async error=>{
+     if(error)return res.status(400).json({error:error.message||'Media upload failed.'});
+     if(!req.file)return res.status(400).json({error:'Choose one photo or video first.'});
+     try{
+       const ext=path.extname(req.file.originalname).toLowerCase().slice(0,8)||({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','video/mp4':'.mp4','video/3gpp':'.3gp','video/quicktime':'.mov','video/webm':'.webm' })[req.file.mimetype]||'.bin';
+       const filename='fun-'+crypto.randomUUID()+ext;
+       await fs.promises.writeFile(path.join(FUN_DIR,filename),req.file.buffer);
+       if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true});
+       funPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,kind:req.file.mimetype.startsWith('video/')?'video':'image',addedAt:new Date().toISOString()};
+       writeFunPhoto(funPhoto);
+       res.json({ok:true,photo:{name:funPhoto.name,kind:funPhoto.kind}});
+     }catch(e){res.status(500).json({error:e.message||'Could not save Fun media.'});}
+   });
+ });
 app.delete('/api/fun/photo',async(_req,res)=>{
   if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
   funPhoto=null;writeFunPhoto(null);res.json({ok:true});
@@ -616,7 +616,9 @@ async function runFunPostingCycle(){
   const formatted=settings.postFormat?applySelfChatFormat(item.text,settings.postFormat):item.text;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
-  const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
+  const mediaBuffer=await fs.promises.readFile(file);
+   const mediaPayload=funPhoto.kind==='video'||String(funPhoto.mime||'').startsWith('video/')?{video:mediaBuffer,mimetype:funPhoto.mime||'video/mp4',caption}:{image:mediaBuffer,mimetype:funPhoto.mime||'image/jpeg',caption};
+   const done=await sendQueueItemToGroups(item,mediaPayload,groups,'fun');
   if(done){
    funTexts=funTexts.filter(entry=>entry.id!==item.id);
    writeJsonArray(FUN_TEXT_FILE,funTexts);
@@ -800,7 +802,7 @@ app.patch('/api/modes/:mode', (req, res) => {
   }
   if(req.body.enabled&&mode==='fun'){
     if(!waStatus.connected||!waSocket)return res.status(409).json({ok:false,error:'WhatsApp कनेक्ट नहीं है।'});
-    if(!funPhoto?.filename)return res.status(409).json({ok:false,error:'Fun में पहले एक फोटो अपलोड करें।'});
+    if(!funPhoto?.filename)return res.status(409).json({ok:false,error:'Fun में पहले एक फोटो या वीडियो अपलोड करें।'});
     if(!funTexts.some(x=>x.status!=='posted'))return res.status(409).json({ok:false,error:'Fun में पोस्ट करने के लिए Shayari/Jokes जोड़ें।'});
     if(!Array.isArray(settings.postingGroups)||!settings.postingGroups.length)return res.status(409).json({ok:false,error:'पहले Posting Groups में कम से कम एक ग्रुप चुनकर सेव करें।'});
     if(!String(settings.watermark||'').trim())return res.status(409).json({ok:false,error:'Global Watermark खाली है। पहले Watermark सेव करें।'});
