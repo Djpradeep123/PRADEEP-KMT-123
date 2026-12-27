@@ -361,7 +361,7 @@ async function runContentPostingCycle() {
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
-      await waSocket.sendMessage(groupId, { image: imageBuffer, caption });
+      try{await waSocket.sendMessage(groupId, { image: imageBuffer, caption });waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
       item.sentGroups.push(groupId);
       writeContentLibrary(contentLibrary);
       const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
@@ -428,8 +428,7 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
   for(const groupId of groups){
     if(item.sentGroups.includes(groupId))continue;
     if(!settings.modes[mode]||!waStatus.connected||!waSocket)break;
-    const sent=await waSocket.sendMessage(groupId,payload);
-    if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);
+    let sent;try{sent=await waSocket.sendMessage(groupId,payload);if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
     item.sentGroups.push(groupId);
     if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
     else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
