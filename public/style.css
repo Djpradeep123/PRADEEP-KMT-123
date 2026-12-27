@@ -186,3 +186,8 @@ body.modal-open{overflow:hidden}
 .pairing-panel .field-row{margin:12px 0 16px}
 .pairing-panel #pair-message{overflow-wrap:anywhere;line-height:1.5;margin:14px 0 0}
 .pairing-panel .danger-button{margin-top:18px}
+
+.pair-code-wrap[hidden]{display:none!important}
+.pair-code-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.pair-code-wrap .pair-code{flex:1;min-width:190px;margin-top:0;user-select:all}
+.pair-copy-button{white-space:nowrap;min-height:54px}
