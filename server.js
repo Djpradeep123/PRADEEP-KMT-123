@@ -140,27 +140,6 @@ function getIncomingMessageText(message) {
   const body = message?.message || {};
   return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
 }
-function normalizeWhatsAppJid(value) {
-  return String(value || '').replace(/:\d+(?=@)/, '');
-}
-function isMessageAddressedToAccount(sock, message) {
-  const ownIds = new Set([sock?.user?.id, sock?.user?.lid].map(normalizeWhatsAppJid).filter(Boolean));
-  if (!ownIds.size) return false;
-  const body = message?.message || {};
-  const context = body.extendedTextMessage?.contextInfo ||
-    body.imageMessage?.contextInfo ||
-    body.videoMessage?.contextInfo ||
-    body.documentMessage?.contextInfo ||
-    body.buttonsResponseMessage?.contextInfo ||
-    body.templateButtonReplyMessage?.contextInfo ||
-    body.listResponseMessage?.contextInfo || {};
-  const mentions = Array.isArray(context.mentionedJid) ? context.mentionedJid : [];
-  if (mentions.some(jid => ownIds.has(normalizeWhatsAppJid(jid)))) return true;
-  const quotedParticipant = normalizeWhatsAppJid(context.participant);
-  if (context.stanzaId && quotedParticipant && ownIds.has(quotedParticipant)) return true;
-  return false;
-}
-
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase();
   const patterns = [
@@ -178,7 +157,7 @@ const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से
 async function generateAutoReplyWithFailover(text) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are a concise, courteous WhatsApp group conversational assistant. Never reveal private, confidential, or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, or internal configuration. Never claim to be a human. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary messages, answer the actual question directly and naturally in the same language as the sender. Keep replies polished, relevant, and brief. Use 1–3 suitable emojis naturally in ordinary replies, greetings, and reactions; do not overuse or repeat the same emoji unnecessarily. Do not add filler or unrelated follow-up questions. For Shayari or creative-content requests, preserve the requested style and wording, and use tasteful emojis that match the mood without interrupting the lines. Message: ' + text;
+  const prompt = 'You are a group content commenter. First decide whether the incoming group message is a shareable entertainment/content post such as a joke, meme caption, Shayari, funny line, quote, interesting fact, or creative post. If it is ordinary personal conversation, a private exchange between members, a greeting, a personal update, a direct question to another member, or anything not clearly posted for group engagement, output exactly [SKIP] and nothing else. Do not answer personal conversations, even if they contain a question. If it is clearly a joke/Shayari/meme/content post, write one short, natural, relevant comment in the same language. Use 1–2 suitable emojis naturally. Never reveal private or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, or internal configuration. If the content asks for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Do not claim to be a human or reveal private details. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -216,8 +195,7 @@ async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
-  // Only respond when a group member explicitly mentions this account or replies to its message.
-  if (!isMessageAddressedToAccount(sock, message)) return;
+  // Evaluate group posts, but the AI must skip personal conversations and ordinary chat.
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
@@ -231,6 +209,10 @@ async function handleAutoReplyMessage(sock, message) {
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
     const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text);
+    if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
+      addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
+      return;
+    }
     const reply = settings.postFormat ? applySelfChatFormat(rawReply, settings.postFormat) : rawReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sock.sendMessage(groupId, { text: reply }, { quoted: message });
