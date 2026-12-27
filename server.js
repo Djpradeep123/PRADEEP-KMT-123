@@ -85,30 +85,30 @@ const FORMAT_LABELS = {
 };
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
-  const wordPattern = /[\\p{L}\\p{M}\\p{N}]+/gu;
+  const wordPattern = /[\p{L}\p{M}\p{N}]+/gu;
   const matches = [...String(text).matchAll(wordPattern)];
-  const candidates = matches.filter(m => [...m[0]].filter(ch => /[\\p{L}\\p{N}]/u.test(ch)).length > 2 && !stop.has(m[0].toLowerCase()));
+  const candidates = matches.filter(m => [...m[0]].filter(ch => /[\p{L}\p{N}]/u.test(ch)).length > 2 && !stop.has(m[0].toLowerCase()));
   const chosen = candidates.sort((a,b) => [...b[0]].length - [...a[0]].length).slice(0,4);
   const starts = new Set(chosen.map(m => m.index));
   return String(text).replace(wordPattern, (word, offset) => starts.has(offset) ? "*" + word + "*" : word);
 }
 function applySelfChatFormat(text, mode) {
-  const value = String(text || '').replace(/\\r\\n?/g, '\\n').trim();
+  const value = String(text || '').replace(/\r\n?/g, '\n').trim();
   if (!value) return value;
-  const lines = value.split('\\n');
-  if (mode === 'B') return lines.map(line => line.trim() ? '*' + line.trim() + '*' : '').join('\\n');
-  if (mode === 'I') return lines.map(line => line.trim() ? '_' + line.trim() + '_' : '').join('\\n');
-  if (mode === 'M') return lines.map(line => line.trim() ? '\\x60\\x60\\x60' + line.trim() + '\\x60\\x60\\x60' : '').join('\\n');
-  if (mode === 'F') return lines.map(line => line.trim() ? '\\x60' + line.trim() + '\\x60' : '').join('\\n');
-  if (mode === 'Q') return lines.map(line => line.trim() ? '> ' + formatImportantWords(line.trim()) : '').join('\\n');
-  if (mode === 'N') return '~*-    ‷' + value.replace(/\\s+/g, ' ').trim() + '‴    -*~';
-  if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\\n');
+  const lines = value.split('\n');
+  if (mode === 'B') return lines.map(line => line.trim() ? '*' + line.trim() + '*' : '').join('\n');
+  if (mode === 'I') return lines.map(line => line.trim() ? '_' + line.trim() + '_' : '').join('\n');
+  if (mode === 'M') return lines.map(line => line.trim() ? '\x60\x60\x60' + line.trim() + '\x60\x60\x60' : '').join('\n');
+  if (mode === 'F') return lines.map(line => line.trim() ? '\x60' + line.trim() + '\x60' : '').join('\n');
+  if (mode === 'Q') return lines.map(line => line.trim() ? '> ' + formatImportantWords(line.trim()) : '').join('\n');
+  if (mode === 'N') return '~*-    ‷' + value.replace(/\s+/g, ' ').trim() + '‴    -*~';
+  if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\n');
   return value;
 }
 async function handleSelfChatFormatCommand(sock, message) {
   const key = message?.key || {};
   if (!key.fromMe || !sock?.user?.id) return false;
-  const normalize = value => String(value || '').replace(/:\\d+(?=@)/, '');
+  const normalize = value => String(value || '').replace(/:\d+(?=@)/, '');
   const own = new Set([normalize(sock.user.id), normalize(sock.user.lid)].filter(Boolean));
   const remote = normalize(key.remoteJid);
   if (!own.has(remote)) return false;
@@ -121,7 +121,7 @@ async function handleSelfChatFormatCommand(sock, message) {
   writeSettings(settings);
   const sample = 'कुछ यादें दिल के बहुत करीब होती हैं।';
   const preview = applySelfChatFormat(sample, mode);
-  const reply = '👑 *PRADEEP KMT • FORMAT ON*\\n✅ *ACTIVE: ' + mode + ' — ' + FORMAT_LABELS[mode] + '*\\n\\n' + preview + '\\n\\nयह Formatting Style सेव हो गई है और Content Live Posting में लागू होगी।';
+  const reply = '👑 *PRADEEP KMT • FORMAT ON*\n✅ *ACTIVE: ' + mode + ' — ' + FORMAT_LABELS[mode] + '*\n\n' + preview + '\n\nयह Formatting Style सेव हो गई है और Content Live Posting में लागू होगी।';
   await sock.sendMessage(key.remoteJid, { text: reply }, { quoted: message });
   console.log('[Format] Self Chat style changed:', mode);
   return true;
