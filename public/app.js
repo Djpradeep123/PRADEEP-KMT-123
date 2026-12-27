@@ -87,8 +87,9 @@ async function loadManualLibrary() {
     const response = await fetch('/api/library/manual');
     const data = await response.json();
     $('#library-total').textContent = data.total || 0;
-    $('#count-manual').textContent = (data.total || 0) + ' photos in library · ' + countNumberedItems($('#manual-text').value) + ' text items';
-    $('#count-ai').textContent = (data.total || 0) + ' shared photos available';
+    $('#manual-photo-count').textContent = data.total || 0;
+    $('#manual-text-count').textContent = countNumberedItems($('#manual-text').value);
+    $('#ai-photo-count').textContent = data.total || 0;
     const grid = $('#photo-library-grid');
     grid.replaceChildren();
     for (const item of data.items || []) {
@@ -105,11 +106,11 @@ async function loadManualLibrary() {
     if (!data.total) $('#manual-photo-info').textContent = 'Your shared photo library is empty.';
   } catch {}
 }
-$('#content-photos').addEventListener('change', (e) => { $('#count-content').textContent = e.target.files.length + ' photos selected in this session'; });
-$('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#count-media').textContent = photos + ' photos · ' + videos + ' videos selected in this session'; });
+$('#content-photos').addEventListener('change', (e) => { $('#content-photo-count').textContent = e.target.files.length; });
+$('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#media-photo-count').textContent = photos; $('#media-video-count').textContent = videos; });
 
 function countNumberedItems(value) { return (String(value || '').match(/^\s*\d+[.)](?:\s.*)?$/gm) || []).length; }
-function updateManualTextCount() { const count = countNumberedItems($('#manual-text').value); const photoCount = $('#library-total').textContent || '0'; $('#count-manual').textContent = photoCount + ' photos in library · ' + count + ' text items'; }
+function updateManualTextCount() { $('#manual-text-count').textContent = countNumberedItems($('#manual-text').value); }
 $('#manual-text').addEventListener('input', updateManualTextCount);
 $('#save-manual-text').addEventListener('click', () => {
   const value = $('#manual-text').value.trim();
