@@ -103,8 +103,19 @@ async function connectWhatsAppForPairing(phoneNumber) {
           connected: true,
           state: 'connected',
           phone: sock.user?.id?.split(':')[0] || phoneNumber,
-          name: sock.user?.name || sock.user?.verifiedName || 'WhatsApp account',
+          name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic: null,
           lastError: null
+        };
+        try {
+          waStatus.profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
+        } catch {
+          waStatus.profilePic = null;
+        }
+        waStatus.lastSeen = new Date().toISOString();
+        /* profile details are refreshed whenever WhatsApp connects */
+        if (false) {
+          waStatus = {
         };
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
@@ -112,6 +123,8 @@ async function connectWhatsAppForPairing(phoneNumber) {
           connected: false,
           state: 'disconnected',
           phone: null,
+          name: null,
+          profilePic: null,
           lastError: code ? `WhatsApp disconnected (code ${code}).` : 'WhatsApp connection closed.'
         };
         if (code !== DisconnectReason.loggedOut) {
