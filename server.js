@@ -664,6 +664,12 @@ async function restoreWhatsAppSession() {
     });
     waSocket = sock;
     sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+      for (const message of messages || []) {
+        try { await handleSelfChatFormatCommand(sock, message); }
+        catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
+      }
+    });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
         restoreAttempt = 0;
