@@ -346,9 +346,10 @@ app.get('/api/settings', (_req, res) => {
 
 app.post('/api/keys', (req, res) => {
   const provider = String(req.body?.provider || '').trim().slice(0, 40);
-  const label = String(req.body?.label || '').trim().slice(0, 60);
   const secret = String(req.body?.secret || '').trim();
-  if (!provider || !label || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider, label और valid API key जरूरी हैं।' });
+  if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
+  const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
+  const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
   const duplicate = settings.apiKeys.some(item => item.secret === secret);
   if (duplicate) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
   const item = { id: crypto.randomUUID(), provider, label, secret, status: 'added', createdAt: new Date().toISOString() };
