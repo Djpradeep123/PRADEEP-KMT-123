@@ -489,7 +489,7 @@ async function runFunPostingCycle(){
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
   if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
   const formatted=settings.postFormat?applySelfChatFormat(item.text,settings.postFormat):item.text;
-  const caption=[formatted,settings.watermark].filter(Boolean).join('\\n\\n');
+  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
   if(done){item.status='posted';item.postedAt=new Date().toISOString();writeJsonArray(FUN_TEXT_FILE,funTexts);}
@@ -681,9 +681,10 @@ app.patch('/api/modes/:mode', (req, res) => {
     for (const item of contentLibrary) if (item.status === 'error') { item.status = item.caption ? 'ready' : 'pending'; delete item.nextRetryAt; }
     writeContentLibrary(contentLibrary);
   }
+  if(req.body.enabled)delete settings.modeStopReasons[mode];
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
-  res.json({ ok: true, mode, enabled: settings.modes[mode] });
+  res.json({ ok: true, mode, enabled: settings.modes[mode], reason:settings.modeStopReasons[mode]||'' });
 });
 
 app.put('/api/watermark', (req, res) => {
