@@ -375,31 +375,43 @@ async function saveGroupSelection(kind) {
 }
 $('#save-posting-groups').addEventListener('click', () => saveGroupSelection('posting'));
 $('#save-reply-groups').addEventListener('click', () => saveGroupSelection('reply'));
-$('#home-posting-gap').addEventListener('input', e => $('#home-gap-value').textContent = e.target.value + ' sec');
-$('#home-posting-gap').addEventListener('change', async e => {
-  const gap = Number(e.target.value);
-  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
-  try {
-    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups:saved.postingGroups,autoReplyGroups:saved.autoReplyGroups,postingGapSeconds:gap})});
-    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Could not save posting gap');
-    $('#posting-gap').value = gap;
-    $('#gap-value').textContent = gap + ' sec';
-    $('#gap-settings-note').textContent = 'Posting gap saved: ' + gap + ' seconds.';
-  } catch(error) {
+let postingGapSaveTimer = null;
+async function persistPostingGap(gap) {
+  const r = await fetch('/api/posting-gap',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGapSeconds:Number(gap)})});
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error || 'Could not save posting gap');
+  const savedGap = Number(data.postingGapSeconds);
+  $('#home-posting-gap').value = savedGap;
+  $('#home-gap-value').textContent = savedGap + ' sec';
+  $('#posting-gap').value = savedGap;
+  $('#gap-value').textContent = savedGap + ' sec';
+  $('#gap-settings-note').textContent = 'Posting gap saved: ' + savedGap + ' seconds.';
+}
+function queuePostingGapSave(value) {
+  clearTimeout(postingGapSaveTimer);
+  postingGapSaveTimer = setTimeout(()=>persistPostingGap(value).catch(error=>{
     $('#gap-settings-note').textContent = error.message;
-    loadSettings();
-  }
+  }),250);
+}
+$('#home-posting-gap').addEventListener('input', e => {
+  $('#home-gap-value').textContent = e.target.value + ' sec';
+  queuePostingGapSave(e.target.value);
 });
-$('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
-$('#save-posting-gap').addEventListener('click', async () => {
-  const gap = Number($('#posting-gap').value);
-  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
-  try {
-    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups:saved.postingGroups,autoReplyGroups:saved.autoReplyGroups,postingGapSeconds:gap})});
-    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Could not save gap');
-    $('#home-posting-gap').value = gap; $('#home-gap-value').textContent = gap + ' sec';
-    $('#gap-settings-note').textContent = 'Posting gap saved: ' + gap + ' seconds.';
-  } catch(e) { $('#gap-settings-note').textContent = e.message; }
+$('#home-posting-gap').addEventListener('change', e => {
+  clearTimeout(postingGapSaveTimer);
+  persistPostingGap(e.target.value).catch(error=>$('#gap-settings-note').textContent=error.message);
+});
+$('#posting-gap').addEventListener('input', e => {
+  $('#gap-value').textContent = e.target.value + ' sec';
+  queuePostingGapSave(e.target.value);
+});
+$('#posting-gap').addEventListener('change', e => {
+  clearTimeout(postingGapSaveTimer);
+  persistPostingGap(e.target.value).catch(error=>$('#gap-settings-note').textContent=error.message);
+});
+$('#save-posting-gap').addEventListener('click', () => {
+  clearTimeout(postingGapSaveTimer);
+  persistPostingGap($('#posting-gap').value).catch(error=>$('#gap-settings-note').textContent=error.message);
 });
 
 async function loadControlStatus(){
