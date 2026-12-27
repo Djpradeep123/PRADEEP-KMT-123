@@ -330,7 +330,7 @@ app.post('/api/library/manual', (req, res) => {
 });
 
 
-app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:funTexts.filter(x=>x.status==='posted').length,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
 app.post('/api/fun/photo',(req,res)=>{
   funPhotoUpload.single('photo')(req,res,async error=>{
     if(error)return res.status(400).json({error:error.message||'Photo upload failed.'});
@@ -589,7 +589,13 @@ async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const item=funTexts.find(x=>x.status!=='posted');
- if(!item){stopPostingMode('fun','Fun की सभी Shayari / Jokes पोस्ट हो चुकी हैं।');return;} if(!funPhoto?.filename){stopPostingMode('fun','Fun फोटो उपलब्ध नहीं है।');return;} if(!groups.length)return;
+ if(!item){
+  if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
+  funPhoto=null;writeFunPhoto(null);
+  stopPostingMode('fun','सभी Fun पोस्ट चुने हुए ग्रुप्स में भेजकर कंटेंट क्लियर कर दिया गया।');
+  return;
+ }
+ if(!funPhoto?.filename){stopPostingMode('fun','Fun फोटो उपलब्ध नहीं है।');return;} if(!groups.length)return;
  funPostingBusy=true;
  try{
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
@@ -598,7 +604,16 @@ async function runFunPostingCycle(){
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
-  if(done){item.status='posted';item.postedAt=new Date().toISOString();writeJsonArray(FUN_TEXT_FILE,funTexts);}
+  if(done){
+   funTexts=funTexts.filter(entry=>entry.id!==item.id);
+   writeJsonArray(FUN_TEXT_FILE,funTexts);
+   addBotEvent('FUN CLEARED','A Fun post was delivered to every selected group and removed from storage.');
+   if(!funTexts.some(entry=>entry.status!=='posted')){
+    if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
+    funPhoto=null;writeFunPhoto(null);
+    stopPostingMode('fun','सभी Fun पोस्ट भेज दी गईं और फोटो सहित कंटेंट क्लियर कर दिया गया।');
+   }
+  }
   const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
  }catch(e){console.error('[Fun] Post retained for retry:',e.message);}
  finally{funPostingBusy=false;}
