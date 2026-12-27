@@ -269,8 +269,9 @@ async function refreshWhatsApp() {
   try {
     const response = await fetch('/api/whatsapp/status');
     const data = await response.json();
-    const connected = !!data.connected;
-    const topState = connected ? 'connected' : String(data.state || 'disconnected').replace(/-/g, ' ');
+    const reportedState = String(data.state || '').toLowerCase();
+    const connected = data.connected === true || reportedState === 'connected';
+    const topState = connected ? 'connected' : reportedState.replace(/-/g, ' ') || 'disconnected';
     $('#wa-top-status').textContent = 'WhatsApp ' + topState;
     if (connected) {
       $('#pair-message').textContent = 'WhatsApp linked successfully. Your device is connected.';
