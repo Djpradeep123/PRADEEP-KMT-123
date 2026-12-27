@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10151d">
+  <title>Pradeep KMT · Posting Dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">PK</div><div><strong>PRADEEP KMT</strong><small>POSTING CONTROL</small></div></div>
+      <nav id="nav">
+        <button class="nav-item active" data-page="overview">⌂ <span>Overview</span></button>
+        <button class="nav-item" data-page="manual">▤ <span>Manual</span></button>
+        <button class="nav-item" data-page="ai">✦ <span>AI</span></button>
+        <button class="nav-item" data-page="content">▧ <span>Content</span></button>
+        <button class="nav-item" data-page="media">▣ <span>Media</span></button>
+        <button class="nav-item" data-page="apis">⌘ <span>API Manager</span></button>
+        <button class="nav-item" data-page="watermark">◇ <span>Watermark</span></button>
+        <button class="nav-item" data-page="pairing">⌁ <span>Pairing</span></button>
+      </nav>
+      <div class="sidebar-foot"><span class="status-dot"></span> Dashboard ready</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div><small>WHATSAPP AUTOMATION</small><h1 id="page-title">Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="wa-top-status">WhatsApp disconnected</span></div></header>
+
+      <section class="page active" id="page-overview">
+        <div class="welcome"><div><p class="eyebrow">CONTROL CENTER</p><h2>Your posting, one place.</h2><p class="muted">Each mode has its own independent Start / Stop switch.</p></div><div class="welcome-icon">✦</div></div>
+        <div class="mode-grid">
+          <article class="mode-card"><div class="mode-head"><span class="mode-icon">▤</span><span class="pill off" id="status-manual">STOPPED</span></div><h3>Manual</h3><p>Photos with your imported or pasted Shayari and jokes.</p><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="manual"><i class="switch"></i></label><button class="text-button" data-open="manual">Open Manual →</button></article>
+          <article class="mode-card"><div class="mode-head"><span class="mode-icon">✦</span><span class="pill off" id="status-ai">STOPPED</span></div><h3>AI</h3><p>AI-generated Shayari or jokes from the shared photo library.</p><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="ai"><i class="switch"></i></label><button class="text-button" data-open="ai">Open AI →</button></article>
+          <article class="mode-card"><div class="mode-head"><span class="mode-icon">▧</span><span class="pill off" id="status-content">STOPPED</span></div><h3>Content</h3><p>Read text already written on photos and use it in the caption.</p><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="content"><i class="switch"></i></label><button class="text-button" data-open="content">Open Content →</button></article>
+          <article class="mode-card"><div class="mode-head"><span class="mode-icon">▣</span><span class="pill off" id="status-media">STOPPED</span></div><h3>Media</h3><p>Photos and videos with your global caption watermark.</p><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="media"><i class="switch"></i></label><button class="text-button" data-open="media">Open Media →</button></article>
+        </div>
+        <div class="two-col"><article class="panel"><div class="panel-title"><div><p class="eyebrow">CONNECTION</p><h3>WhatsApp status</h3></div><span class="pill off" id="wa-pill">DISCONNECTED</span></div><p class="muted" id="wa-detail">Pair a number to connect WhatsApp.</p><button class="primary-button" data-open="pairing">Open Pairing</button></article><article class="panel"><p class="eyebrow">GLOBAL SETTING</p><h3>Caption watermark</h3><p class="muted">One watermark is appended to captions in all four modes.</p><button class="secondary-button" data-open="watermark">Manage watermark</button></article></div>
+      </section>
+
+      <section class="page" id="page-manual"><div class="page-intro"><p class="eyebrow">POSTING MODE 01</p><h2>Manual</h2><p class="muted">Add photos to the shared library and import numbered text from TXT.</p></div><div class="action-grid"><article class="panel"><h3>Shared Photo Library</h3><p class="muted">Photos used by Manual and AI are stored in one library.</p><label class="upload-button">＋ Add photos<input type="file" accept="image/*" multiple id="manual-photos"></label><p class="small muted" id="manual-photo-info">No photos selected in this browser session.</p></article><article class="panel"><h3>Shayari / Jokes TXT</h3><p class="muted">Use 1. / 2. / 3. headings, each followed by its content.</p><label class="upload-button">＋ Import TXT<input type="file" accept=".txt,text/plain" id="shayari-file"></label><p class="small muted" id="txt-info">No TXT file selected.</p><textarea id="manual-text" placeholder="1.&#10;First Shayari or joke&#10;&#10;2.&#10;Second content"></textarea><button class="secondary-button" id="save-manual-text">Save pasted content</button></article></div></section>
+
+      <section class="page" id="page-ai"><div class="page-intro"><p class="eyebrow">POSTING MODE 02</p><h2>AI</h2><p class="muted">AI uses the same shared photo library as Manual.</p></div><div class="panel"><h3>AI content settings</h3><p class="muted">Choose whether AI should create Shayari or jokes. Provider keys are managed separately.</p><div class="field-row"><label>Content type</label><select id="ai-type"><option>Auto choose</option><option>Shayari</option><option>Jokes</option></select></div><div class="field-row"><label>Language</label><select id="ai-language"><option>Hindi</option><option>Hinglish</option><option>English</option></select></div><p class="small muted">AI generation and posting engine will be connected after API provider configuration.</p></div></section>
+
+      <section class="page" id="page-content"><div class="page-intro"><p class="eyebrow">POSTING MODE 03</p><h2>Content</h2><p class="muted">Detect text already present on your uploaded image and place it in the message caption.</p></div><div class="panel"><label class="upload-button">＋ Add content photos<input type="file" accept="image/*" multiple id="content-photos"></label><div class="field-row"><label>Detected text / caption preview</label><textarea placeholder="OCR preview will appear here after the text-detection engine is connected."></textarea></div><p class="small muted">The original image will not be edited. The extracted text and global watermark go into the WhatsApp caption.</p></div></section>
+
+      <section class="page" id="page-media"><div class="page-intro"><p class="eyebrow">POSTING MODE 04</p><h2>Media</h2><p class="muted">Add your photos and videos. The watermark is text in the caption, not burned onto the media.</p></div><div class="panel"><label class="upload-button">＋ Add photos / videos<input type="file" accept="image/*,video/*" multiple id="media-files"></label><p class="small muted" id="media-info">No media selected in this browser session.</p><p class="muted">The global watermark is appended to the message caption.</p></div></section>
+
+      <section class="page" id="page-apis"><div class="page-intro"><p class="eyebrow">AI PROVIDERS</p><h2>API Manager</h2><p class="muted">Add provider keys, verify them, and monitor current health and quota where the provider exposes it.</p></div><div class="stats-grid"><div class="stat panel"><strong id="api-total">0</strong><span>Total keys</span></div><div class="stat panel"><strong id="api-active">0</strong><span>Verified active</span></div><div class="stat panel"><strong id="api-problem">0</strong><span>Needs attention</span></div><div class="stat panel"><strong id="api-percent">0%</strong><span>Active rate</span></div></div><div class="panel"><h3>Add API key</h3><p class="muted">Secrets must be stored server-side and never shown again in the dashboard.</p><div class="field-row"><label>Provider</label><select id="api-provider"><option>Google Gemini</option><option>OpenAI</option><option>Other</option></select></div><input id="api-label" placeholder="Key label (e.g. Gemini 01)"><input id="api-secret" type="password" placeholder="Paste API key locally"><button class="primary-button" id="add-api">Add key</button><p class="small muted" id="api-note">API storage and live verification are not enabled in this starter build.</p></div></section>
+
+      <section class="page" id="page-watermark"><div class="page-intro"><p class="eyebrow">GLOBAL CAPTION</p><h2>Watermark</h2><p class="muted">One text watermark is appended at the bottom of every mode's caption.</p></div><div class="panel"><label for="watermark-text">Your watermark text</label><input id="watermark-text" maxlength="240" placeholder="e.g. 𓆩 PRADEEP KMT 𓆪"><button class="primary-button" id="save-watermark">Save watermark</button><div class="preview"><small>CAPTION PREVIEW</small><p>Your post content appears here.</p><strong id="watermark-preview">𓆩 PRADEEP KMT 𓆪</strong></div><p class="small muted" id="watermark-note"></p></div></section>
+
+      <section class="page" id="page-pairing"><div class="page-intro"><p class="eyebrow">DEVICE LINKING</p><h2>WhatsApp Pairing</h2><p class="muted">Link only a WhatsApp account you own or are explicitly authorized to manage.</p></div><div class="panel pairing-panel"><div class="panel-title"><h3>Pair with phone number</h3><span class="pill off" id="pair-status">DISCONNECTED</span></div><div class="field-row"><label for="phone-number">Phone number with country code</label><input id="phone-number" inputmode="tel" placeholder="e.g. 919876543210"></div><button class="primary-button" id="request-code">Get pairing code</button><div class="pair-code" id="pair-code" hidden></div><p class="muted small" id="pair-message">On the phone, open WhatsApp → Linked devices → Link a device → Link with phone number.</p><button class="danger-button" id="disconnect-wa">Disconnect WhatsApp</button></div></section>
+
+      <footer>Pradeep KMT · New repository build · <span id="build-state">Starter dashboard</span></footer>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
