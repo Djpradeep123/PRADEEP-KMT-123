@@ -145,3 +145,10 @@ nav::-webkit-scrollbar{display:none}
 .back-button{display:inline-flex;align-items:center;margin:0 0 14px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:#17212c;color:var(--green);font-size:11px;font-weight:750}
 .page-intro .back-button+.eyebrow{margin-top:3px}
 .page .panel{margin-bottom:12px}
+.runtime-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.runtime-meta>div{padding:10px;border:1px solid var(--line);border-radius:10px;background:#101923;min-width:0}
+.runtime-meta span{display:block;font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.runtime-meta strong{display:block;margin-top:5px;font-size:16px;color:var(--green);overflow-wrap:anywhere}
+.control-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.notice{padding:12px;border:1px solid rgba(245,184,92,.25);border-radius:11px;background:rgba(245,184,92,.06);color:#e5c58e}
+@media(max-width:600px){.runtime-meta{gap:6px}.runtime-meta>div{padding:8px}.runtime-meta strong{font-size:14px}.runtime-meta span{font-size:8px}.control-actions>*{flex:1}}
