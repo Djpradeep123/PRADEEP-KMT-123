@@ -317,7 +317,7 @@ async function loadGroupsFor(target, noteId) {
     const r = await fetch('/api/whatsapp/groups'); const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Could not load groups');
     availableGroups = data.groups || [];
-    window.cachedGroups=availableGroups;
+    window.cachedGroups=availableGroups;renderFunGroupOptions();
     const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
     renderOneGroupList('posting-group-list',saved.postingGroups);
     renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
