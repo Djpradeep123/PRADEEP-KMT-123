@@ -732,6 +732,21 @@ app.get('/api/whatsapp/groups', async (_req, res) => {
   }
 });
 
+app.get('/api/posting-gap', (_req,res) => {
+  try {
+    const disk = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const gap = Number(disk.postingGapSeconds);
+    const value = Number.isInteger(gap) && gap >= 0 && gap <= 20 ? gap : 0;
+    settings.postingGapSeconds = value;
+    settings.postingGapUpdatedAt = disk.postingGapUpdatedAt || null;
+    res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
+    return res.json({ok:true,postingGapSeconds:value,savedAt:settings.postingGapUpdatedAt});
+  } catch (error) {
+    console.error('[Posting Gap] Read failed:', error.message);
+    return res.status(500).json({ok:false,error:'Could not read saved posting gap.'});
+  }
+});
+
 app.put('/api/posting-gap', (req,res) => {
   const gap = Number(req.body?.postingGapSeconds);
   if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({error:'Posting gap must be between 0 and 20 seconds.'});
