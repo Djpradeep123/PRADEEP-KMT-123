@@ -376,6 +376,20 @@ async function saveGroupSelection(kind) {
 $('#save-posting-groups').addEventListener('click', () => saveGroupSelection('posting'));
 $('#save-reply-groups').addEventListener('click', () => saveGroupSelection('reply'));
 $('#home-posting-gap').addEventListener('input', e => $('#home-gap-value').textContent = e.target.value + ' sec');
+$('#home-posting-gap').addEventListener('change', async e => {
+  const gap = Number(e.target.value);
+  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+  try {
+    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups:saved.postingGroups,autoReplyGroups:saved.autoReplyGroups,postingGapSeconds:gap})});
+    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Could not save posting gap');
+    $('#posting-gap').value = gap;
+    $('#gap-value').textContent = gap + ' sec';
+    $('#gap-settings-note').textContent = 'Posting gap saved: ' + gap + ' seconds.';
+  } catch(error) {
+    $('#gap-settings-note').textContent = error.message;
+    loadSettings();
+  }
+});
 $('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
 $('#save-posting-gap').addEventListener('click', async () => {
   const gap = Number($('#posting-gap').value);
