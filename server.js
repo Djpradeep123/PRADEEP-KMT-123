@@ -190,10 +190,50 @@ function isBotPrivateInfoRequest(text) {
 }
 const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से पूछ लीजिए।';
 
+// Add a meaning-matched emoji after each pair of words in AI-created text.
+// Existing emojis are preserved; this formatter never touches the watermark.
+function applyAiEmojiCadence(value) {
+  const emojiFor = (text, index) => {
+    const t = String(text || '').toLowerCase();
+    const rules = [
+      [/हँस|हंस|मज़ाक|मजाक|जोक|चुटकुल|funny|laugh|joke|smile|हंसी/, '😂'],
+      [/प्यार|मोहब्बत|दिल|इश्क|प्रेम|love|heart|romance/, '❤️'],
+      [/फूल|खुशबू|गुलाब|मुस्कान|सुंदर|beauty|flower/, '🌸'],
+      [/याद|बीते|पुराने दिन|सपने|ख़्वाब|ख्वाब|dream|memory/, '✨'],
+      [/बारिश|बादल|मौसम|हवा|चाँद|चांद|रात|आसमान|rain|moon|sky/, '🌙'],
+      [/पेड़|पेड|पत्ते|हरियाली|प्रकृति|फूल|nature|green|leaf/, '🌿'],
+      [/दोस्ती|यार|साथ|दोस्त|friend/, '🤝'],
+      [/खुशी|खुश|जश्न|जीत|कामयाबी|success|happy|congrat/, '🥳'],
+      [/दर्द|आँसू|आंसू|तन्हा|अकेल|जुदाई|sad|pain|lonely/, '🥀'],
+      [/ज़िंदगी|जिंदगी|वक़्त|वक्त|जिंदगी|life|time/, '⏳'],
+      [/संगीत|गाना|धुन|आवाज़|आवाज|music|song/, '🎶'],
+      [/आग|जोश|ऊर्जा|energy|fire|power/, '🔥']
+    ];
+    return (rules.find(([pattern]) => pattern.test(t)) || [null, index % 2 ? '✨' : '💫'])[1];
+  };
+  return String(value || '').split('\n').map((line, lineIndex) => {
+    const parts = line.split(/(\\s+)/u);
+    let wordCount = 0;
+    let pairWords = [];
+    let emojiIndex = lineIndex;
+    return parts.map(part => {
+      if (!part || /^\\s+$/u.test(part) || !/[\\p{L}\\p{N}]/u.test(part)) return part;
+      wordCount++;
+      pairWords.push(part);
+      if (wordCount % 2 !== 0) return part;
+      const pairText = pairWords.join(' ');
+      pairWords = [];
+      // Do not add a second emoji if the model already placed one here.
+      if (/\\p{Extended_Pictographic}/u.test(part)) return part;
+      return part + ' ' + emojiFor(pairText, emojiIndex++);
+    }).join('');
+  }).join('\n');
+}
+
 async function generateAutoReplyWithFailover(text, senderName, directed = false) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = (directed ? 'You are replying directly to a group member who replied to this account\'s own message or explicitly mentioned this account. Answer their question or message helpfully and naturally in the same language. Do not skip ordinary questions. Never claim to be a bot or disclose internal details. ' : 'You are a respectful group content commenter. Comment on standalone posts that are suitable for group engagement, including jokes, memes, Shayari, quotes, photos with captions, interesting facts, and creative posts. Do not interrupt personal conversations or reply to another member\'s thread. If it is clearly a private conversation or irrelevant message, output exactly [SKIP]. ') + 'Write one short, natural, relevant response. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use fitting emojis naturally. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
+  const prompt = (directed ? 'You are replying directly to a group member who replied to this account\'s own message or explicitly mentioned this account. Answer their question or message helpfully and naturally in the same language. Do not skip ordinary questions. Never claim to be a bot or disclose internal details. ' : 'You are a respectful group content commenter. Comment on standalone posts that are suitable for group engagement, including jokes, memes, Shayari, quotes, photos with captions, interesting facts, and creative posts. Do not interrupt personal conversations or reply to another member\'s thread. If it is clearly a private conversation or irrelevant message, output exactly [SKIP]. ') + 'Write one short, natural, relevant response. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use a meaningful emoji after every two words, matching the message and changing emojis to fit the context. Keep replies natural, not cluttered. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -218,7 +258,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
       }
       if (!reply) throw new Error('Provider returned an empty reply.');
       addBotEvent('API OK', key.label + ' generated a reply.');
-      return reply.slice(0, 700);
+      return applyAiEmojiCadence(reply.slice(0, 700));
     } catch (error) {
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
@@ -521,7 +561,7 @@ async function runContentPostingCycle() {
       if (!geminiKey) throw new Error('API Manager में Gemini key नहीं मिली। Content posting रुकी हुई है।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
-      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Do not translate, rewrite, correct, summarize, or invent. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
+      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. Do not translate, rewrite, correct, summarize, or invent words. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
@@ -530,14 +570,14 @@ async function runContentPostingCycle() {
       if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
       const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
-      item.caption = extracted;
+      item.caption = applyAiEmojiCadence(extracted);
     }
     item.status = 'sending';
     item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
     writeContentLibrary(contentLibrary);
     const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
     const selectedFormat = String(settings.postFormat || '').toUpperCase();
-    const formattedCaption = selectedFormat ? applySelfChatFormat(item.caption, selectedFormat) : item.caption;
+    const emojiCaption = applyAiEmojiCadence(item.caption);\n    const formattedCaption = selectedFormat ? applySelfChatFormat(emojiCaption, selectedFormat) : emojiCaption;
     const caption = [formattedCaption, settings.watermark].filter(Boolean).join('\n\n');
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
@@ -660,7 +700,7 @@ async function runAiPostingCycle(){
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
-  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
+  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
   const formatted=settings.postFormat?applySelfChatFormat(job.caption,settings.postFormat):job.caption;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
