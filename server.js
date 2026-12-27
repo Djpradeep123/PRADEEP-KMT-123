@@ -103,6 +103,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
           connected: true,
           state: 'connected',
           phone: sock.user?.id?.split(':')[0] || phoneNumber,
+          name: sock.user?.name || sock.user?.verifiedName || 'WhatsApp account',
           lastError: null
         };
       } else if (connection === 'close') {
