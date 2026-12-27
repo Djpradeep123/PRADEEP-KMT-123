@@ -59,6 +59,7 @@ $('#shayari-file').addEventListener('change', async (event) => {
   if (!file) return;
   $('#txt-info').textContent = file.name + ' selected · ' + Math.round(file.size / 1024) + ' KB';
   $('#manual-text').value = await file.text();
+  updateManualTextCount();
 });
 async function uploadManualPhotos(fileList) {
   const files = [...fileList].filter((file) => file.type.startsWith('image/'));
@@ -86,6 +87,8 @@ async function loadManualLibrary() {
     const response = await fetch('/api/library/manual');
     const data = await response.json();
     $('#library-total').textContent = data.total || 0;
+    $('#count-manual').textContent = (data.total || 0) + ' photos in library · ' + countNumberedItems($('#manual-text').value) + ' text items';
+    $('#count-ai').textContent = (data.total || 0) + ' shared photos available';
     const grid = $('#photo-library-grid');
     grid.replaceChildren();
     for (const item of data.items || []) {
@@ -102,12 +105,16 @@ async function loadManualLibrary() {
     if (!data.total) $('#manual-photo-info').textContent = 'Your shared photo library is empty.';
   } catch {}
 }
-$('#content-photos').addEventListener('change', (e) => $('#content-photos').parentElement.insertAdjacentHTML('afterend', '<p class="small muted">' + e.target.files.length + ' content photo(s) selected.</p>'));
-$('#media-files').addEventListener('change', (e) => $('#media-info').textContent = e.target.files.length + ' media file(s) selected.');
+$('#content-photos').addEventListener('change', (e) => { $('#count-content').textContent = e.target.files.length + ' photos selected in this session'; });
+$('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#count-media').textContent = photos + ' photos · ' + videos + ' videos selected in this session'; });
 
+function countNumberedItems(value) { return (String(value || '').match(/^\\s*\\d+[.)]\\s*$/gm) || []).length; }
+function updateManualTextCount() { const count = countNumberedItems($('#manual-text').value); const photoCount = $('#library-total').textContent || '0'; $('#count-manual').textContent = photoCount + ' photos in library · ' + count + ' text items'; }
+$('#manual-text').addEventListener('input', updateManualTextCount);
 $('#save-manual-text').addEventListener('click', () => {
   const value = $('#manual-text').value.trim();
-  $('#txt-info').textContent = value ? 'Content loaded in this screen. Server-side import is the next implementation step.' : 'Add content first.';
+  $('#txt-info').textContent = value ? countNumberedItems(value) + ' numbered text items loaded in this screen. Persistent import is not enabled yet.' : 'Add content first.';
+  updateManualTextCount();
 });
 
 async function refreshWhatsApp() {
