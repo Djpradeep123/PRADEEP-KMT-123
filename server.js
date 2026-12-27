@@ -294,7 +294,9 @@ async function runContentPostingCycle() {
     item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
     writeContentLibrary(contentLibrary);
     const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
-    const caption = [item.caption, settings.watermark].filter(Boolean).join('\n\n');
+    const selectedFormat = String(settings.postFormat || '').toUpperCase();
+    const formattedCaption = selectedFormat ? applySelfChatFormat(item.caption, selectedFormat) : item.caption;
+    const caption = [formattedCaption, settings.watermark].filter(Boolean).join('\n\n');
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
