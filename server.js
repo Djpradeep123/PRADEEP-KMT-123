@@ -340,21 +340,51 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.get('/api/settings', (_req, res) => {
-  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, status: item.status || 'not-verified' })) };
+  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
   res.json(safe);
 });
 
-app.post('/api/keys', (req, res) => {
+async function verifyProviderKey(provider, secret) {
+  const name = provider.toLowerCase();
+  if (name.includes('gemini')) {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(secret), {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'Gemini verification failed.');
+    if (!data.candidates?.length) throw new Error('Gemini did not return a valid test response.');
+    return 'active';
+  }
+  if (name.includes('openai')) {
+    const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret}});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'OpenAI verification failed.');
+    return 'active';
+  }
+  return 'unverified';
+}
+app.post('/api/keys', async (req, res) => {
   const provider = String(req.body?.provider || '').trim().slice(0, 40);
   const secret = String(req.body?.secret || '').trim();
   if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
+  if (settings.apiKeys.some(item => item.secret === secret)) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
   const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
   const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
-  const duplicate = settings.apiKeys.some(item => item.secret === secret);
-  if (duplicate) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
-  const item = { id: crypto.randomUUID(), provider, label, secret, status: 'added', createdAt: new Date().toISOString() };
+  let status = 'unverified', healthMessage = '';
+  try { status = await verifyProviderKey(provider, secret); }
+  catch (error) { status = 'invalid'; healthMessage = String(error.message || 'Verification failed').slice(0, 240); }
+  const item = { id: crypto.randomUUID(), provider, label, secret, status, healthMessage, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
   settings.apiKeys.push(item); settings.updatedAt = new Date().toISOString(); writeSettings(settings);
-  res.json({ ok: true, key: { id: item.id, provider: item.provider, label: item.label, status: item.status } });
+  res.json({ ok: true, key: { id:item.id, provider:item.provider, label:item.label, status:item.status, healthMessage:item.healthMessage } });
+});
+app.post('/api/keys/:id/check', async (req, res) => {
+  const item = settings.apiKeys.find(key => key.id === req.params.id);
+  if (!item) return res.status(404).json({error:'API key नहीं मिली।'});
+  try { item.status = await verifyProviderKey(item.provider, item.secret); item.healthMessage=''; }
+  catch (error) { item.status='invalid'; item.healthMessage=String(error.message || 'Verification failed').slice(0,240); }
+  item.checkedAt = new Date().toISOString(); settings.updatedAt=new Date().toISOString(); writeSettings(settings);
+  res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,checkedAt:item.checkedAt}});
 });
 app.delete('/api/keys/:id', (req, res) => {
   const before = settings.apiKeys.length;
