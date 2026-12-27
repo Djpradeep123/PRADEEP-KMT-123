@@ -212,20 +212,20 @@ function applyAiEmojiCadence(value) {
     return (rules.find(([pattern]) => pattern.test(t)) || [null, index % 2 ? '✨' : '💫'])[1];
   };
   return String(value || '').split('\n').map((line, lineIndex) => {
-    const parts = line.split(/(\\s+)/u);
+    const parts = line.split(/(\s+)/u);
     let wordCount = 0;
     let pairWords = [];
     let emojiIndex = lineIndex;
     return parts.map((part, partIndex) => {
-      if (!part || /^\\s+$/u.test(part) || !/[\\p{L}\\p{N}]/u.test(part)) return part;
+      if (!part || /^\s+$/u.test(part) || !/[\p{L}\p{N}]/u.test(part)) return part;
       wordCount++;
       pairWords.push(part);
       if (wordCount % 2 !== 0) return part;
       const pairText = pairWords.join(' ');
       pairWords = [];
       // Preserve an emoji the model already placed immediately after this pair.
-      const nextVisible = parts.slice(partIndex + 1).find(value => value && !/^\\s+$/u.test(value));
-      if (/\\p{Extended_Pictographic}/u.test(part) || (nextVisible && /\\p{Extended_Pictographic}/u.test(nextVisible))) return part;
+      const nextVisible = parts.slice(partIndex + 1).find(value => value && !/^\s+$/u.test(value));
+      if (/\p{Extended_Pictographic}/u.test(part) || (nextVisible && /\p{Extended_Pictographic}/u.test(nextVisible))) return part;
       return part + ' ' + emojiFor(pairText, emojiIndex++);
     }).join('');
   }).join('\n');
