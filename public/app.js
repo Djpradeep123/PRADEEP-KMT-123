@@ -55,6 +55,8 @@ async function loadSettings() {
   try {
     const response = await fetch('/api/settings');
     const data = await response.json();
+    if($('#ai-type'))$('#ai-type').value=data.aiType||'Auto choose';if($('#ai-language'))$('#ai-language').value=data.aiLanguage||'Hindi';
+    const manualData=await fetch('/api/manual/texts').then(r=>r.json()).catch(()=>({total:0}));uniqueShayariItems.clear();for(let i=0;i<(manualData.total||0);i++)uniqueShayariItems.add('item-'+i);updateManualTextCount();
     for (const [mode, enabled] of Object.entries(data.modes || {})) {
       const input = document.querySelector('[data-mode="' + mode + '"]');
       if (input) input.checked = !!enabled;
@@ -103,6 +105,15 @@ $('#save-watermark').addEventListener('click', async () => {
   $('#watermark-note').textContent = 'Watermark setting saved.';
 });
 
+
+function parseManualTextItems(value) {
+ const raw=String(value||'').replace(/\r/g,'').trim();if(!raw)return [];
+ const lines=raw.split('\n'),numbered=lines.some(line=>/^\s*\d+[.)]\s*/.test(line));let items=[];
+ if(numbered){let current=[];for(const line of lines){if(/^\s*\d+[.)]\s*/.test(line)){if(current.length)items.push(current.join('\n').trim());current=[line.replace(/^\s*\d+[.)]\s*/,'').trim()];}else if(current.length)current.push(line);}if(current.length)items.push(current.join('\n').trim());}
+ else items=raw.split(/\n\s*\n+/).map(x=>x.trim());
+ return items.filter(Boolean);
+}
+
 const uniqueShayariItems = new Set();
 function parseNumberedItems(value) {
   const raw = String(value || '').replace(/\r/g, '').trim();
@@ -129,13 +140,10 @@ function updateManualTextCount() {
   $('#txt-info').textContent = uniqueShayariItems.size + ' unique Shayari / joke items added';
 }
 async function addShayariText(value) {
-  const items = parseNumberedItems(value);
-  let added = 0;
-  for (const item of items) {
-    if (!uniqueShayariItems.has(item)) { uniqueShayariItems.add(item); added++; }
-  }
-  updateManualTextCount();
-  return { added, duplicates: items.length - added };
+  const items=parseManualTextItems(value);
+  const response=await fetch('/api/manual/texts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save Shayari/Jokes.');
+  uniqueShayariItems.clear();for(let i=0;i<data.total;i++)uniqueShayariItems.add('item-'+i);updateManualTextCount();return {added:data.added,duplicates:data.duplicates};
 }
 async function importPastedShayari() {
   const value = $('#clipboard-shayari').value;
@@ -145,9 +153,10 @@ async function importPastedShayari() {
   $('#clipboard-shayari').value = '';
 }
 $('#import-pasted-shayari').addEventListener('click', importPastedShayari);
-$('#clear-shayari').addEventListener('click', () => {
+$('#clear-shayari').addEventListener('click', async () => {
   if (!uniqueShayariItems.size) { $('#txt-info').textContent = 'Shayari / Jokes list is already empty.'; return; }
   if (!window.confirm('Clear all imported Shayari / Jokes from this dashboard session?')) return;
+  const clearResponse=await fetch('/api/manual/texts',{method:'DELETE'});if(!clearResponse.ok){$('#txt-info').textContent='Could not clear saved Shayari/Jokes.';return;}
   uniqueShayariItems.clear();
   $('#clipboard-shayari').value = '';
   $('#shayari-file').value = '';
@@ -185,6 +194,7 @@ async function uploadManualPhotos(fileList) {
     if (!response.ok) throw new Error(result.error || 'Upload failed');
     info.textContent = result.added.length + ' new photos added · ' + result.duplicates.length + ' duplicates skipped · ' + result.total + ' total';
     await loadManualLibrary();
+loadMediaCount();
 loadContentCount();
   } catch (error) { info.textContent = error.message; }
 }
@@ -237,22 +247,9 @@ $('#clear-content-files').addEventListener('click', async () => {
   try { const r = await fetch('/api/content/library', { method:'DELETE' }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Clear failed'); await loadContentCount(); showToast(d.removed + ' Content photos cleared.'); }
   catch (error) { showToast(error.message, 'error'); }
 });
-$('#clear-media-files').addEventListener('click', () => {
-  if (!$('#media-files').files.length) { $('#media-info').textContent = 'No media selected.'; return; }
-  if (!window.confirm('Clear selected Media files from this page?')) return;
-  $('#media-files').value = '';
-  $('#media-info').textContent = 'Media selection cleared.';
-  $('#media-photo-count').textContent = '0';
-  $('#media-video-count').textContent = '0';
-});
-$('#media-files').addEventListener('change', (e) => {
-  const files = [...e.target.files];
-  const photos = files.filter(f => f.type.startsWith('image/')).length;
-  const videos = files.filter(f => f.type.startsWith('video/')).length;
-  $('#media-info').textContent = (photos + videos) + ' media items selected';
-  $('#media-photo-count').textContent = photos;
-  $('#media-video-count').textContent = videos;
-});
+async function loadMediaCount(){try{const r=await fetch('/api/media/library',{cache:'no-store'});const d=await r.json();$('#media-info').textContent=d.total+' saved media · '+d.photos+' photos · '+d.videos+' videos';$('#media-photo-count').textContent=d.photos;$('#media-video-count').textContent=d.videos;}catch{}}
+$('#clear-media-files').addEventListener('click',async()=>{const r0=await fetch('/api/media/library');const d0=await r0.json();if(!d0.total){await loadMediaCount();return;}if(!window.confirm('Permanently clear all saved Media files?'))return;try{const r=await fetch('/api/media/library',{method:'DELETE'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Clear failed');await loadMediaCount();}catch(error){$('#media-info').textContent=error.message;}});
+$('#media-files').addEventListener('change',async(e)=>{const files=[...e.target.files];if(!files.length)return;const form=new FormData();files.forEach(file=>form.append('media',file,file.name));$('#media-info').textContent='Uploading '+files.length+' media item(s)…';try{const r=await fetch('/api/media/upload',{method:'POST',body:form});const d=await r.json();if(!r.ok)throw new Error(d.error||'Upload failed');await loadMediaCount();showToast(d.added+' added · '+d.duplicates+' duplicates skipped.');}catch(error){$('#media-info').textContent=error.message;}e.target.value='';});
 function refreshMediaWatermarkPreview() {
   const choice = $('#media-watermark-choice').value;
   const globalText = $('#watermark-text').value || '';
@@ -260,6 +257,8 @@ function refreshMediaWatermarkPreview() {
   $('#media-custom-watermark-wrap').hidden = choice !== 'custom';
   $('#media-watermark-preview').textContent = choice === 'none' ? 'No watermark' : (choice === 'custom' ? (customText || 'Enter custom watermark text') : (globalText || 'Global watermark is empty'));
 }
+$('#ai-type').addEventListener('change',saveAiSettings);$('#ai-language').addEventListener('change',saveAiSettings);
+async function saveAiSettings(){try{const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language:$('#ai-language').value})});if(!r.ok)throw new Error('Could not save AI settings');}catch(e){showToast(e.message,'error');}}
 $('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
 $('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
 $('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-choice')) refreshMediaWatermarkPreview(); });
