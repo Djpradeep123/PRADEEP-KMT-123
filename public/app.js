@@ -1,3 +1,21 @@
+async function loadPostingGap() {
+  const slider = $('#home-posting-gap');
+  const value = $('#home-gap-value');
+  const note = $('#home-gap-note');
+  if (!slider || !value) return;
+  try {
+    const response = await fetch('/api/posting-gap',{cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok || data.ok !== true) throw new Error(data.error || 'Could not load saved gap');
+    const saved = Number(data.postingGapSeconds);
+    if (!Number.isInteger(saved) || saved < 0 || saved > 20) throw new Error('Server returned an invalid gap');
+    slider.value = String(saved);
+    value.textContent = saved + ' sec';
+    if (note) note.textContent = 'Loaded from server · ' + saved + ' seconds';
+  } catch (error) {
+    if (note) note.textContent = 'Could not load saved gap · ' + error.message;
+  }
+}
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management',pairing:'Pairing','bot-control':'Bot Control Center'};
@@ -56,6 +74,9 @@ async function loadSettings() {
     const response = await fetch('/api/settings',{cache:'no-store'});
     const data = await response.json();
     if($('#ai-type'))$('#ai-type').value=data.aiType||'Auto choose';if($('#ai-language'))$('#ai-language').value=data.aiLanguage||'Hindi';
+    $('#home-posting-gap').value = data.postingGapSeconds ?? 0;
+    $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
+    if($('#home-gap-note')) $('#home-gap-note').textContent = 'Loaded from settings · ' + (data.postingGapSeconds ?? 0) + ' seconds';
     const manualData=await fetch('/api/manual/texts').then(r=>r.json()).catch(()=>({total:0}));uniqueShayariItems.clear();for(let i=0;i<(manualData.total||0);i++)uniqueShayariItems.add('item-'+i);updateManualTextCount();
     for (const [mode, enabled] of Object.entries(data.modes || {})) {
       const input = document.querySelector('[data-mode="' + mode + '"]');
@@ -72,9 +93,7 @@ async function loadSettings() {
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
-    $('#home-posting-gap').value = data.postingGapSeconds ?? 0;
-    $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
-    if($('#home-gap-note')) $('#home-gap-note').textContent = 'Saved setting · ' + (data.postingGapSeconds ?? 0) + ' seconds';
+    loadPostingGap();
   } catch {}
 }
 let lastModeReasons = {};
@@ -399,6 +418,9 @@ $('#home-posting-gap').addEventListener('input', e => {
 $('#home-posting-gap').addEventListener('change', e => {
   persistPostingGap(e.target.value).catch(()=>{});
 });
+$('#home-posting-gap').addEventListener('pointerup', e => {
+  persistPostingGap(e.currentTarget.value).catch(()=>{});
+});
 
 async function loadControlStatus(){
  try{const r=await fetch('/api/control/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Status unavailable');
@@ -540,6 +562,7 @@ $('#add-api').addEventListener('click', async () => {
   } catch (error) { $('#api-note').textContent = error.message; }
 });
 
+loadPostingGap();
 loadSettings();
 renderApiKeys();
 loadManualLibrary();
