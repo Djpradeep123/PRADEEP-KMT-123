@@ -22,6 +22,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, 'data');
 const SESSION_DIR = path.join(__dirname, '.sessions');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const POSTING_GAP_FILE = path.join(DATA_DIR, 'posting-gap.json');
 const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
 const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
 const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
@@ -98,6 +99,19 @@ function writeSettings(next) {
 
 let settings = readSettings();
 settings.modeStopReasons = settings.modeStopReasons || {};
+function readPersistentPostingGap() {
+  try {
+    const value = JSON.parse(fs.readFileSync(POSTING_GAP_FILE, 'utf8')).seconds;
+    return Number.isInteger(value) && value >= 0 && value <= 20 ? value : null;
+  } catch { return null; }
+}
+function writePersistentPostingGap(seconds) {
+  fs.mkdirSync(DATA_DIR, {recursive:true});
+  fs.writeFileSync(POSTING_GAP_FILE, JSON.stringify({seconds, updatedAt:new Date().toISOString()}, null, 2), {mode:0o600});
+}
+const savedPostingGap = readPersistentPostingGap();
+if (savedPostingGap !== null) settings.postingGapSeconds = savedPostingGap;
+else writePersistentPostingGap(Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0)));
 function bindGroupsToWhatsAppAccount(rawJid) {
   const phone = String(rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   if (!phone) return;
@@ -172,10 +186,10 @@ function isBotPrivateInfoRequest(text) {
 }
 const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से पूछ लीजिए।';
 
-async function generateAutoReplyWithFailover(text, senderName) {
+async function generateAutoReplyWithFailover(text, senderName, directed = false) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are a group content commenter. Only comment on a standalone group post that is clearly shared for group engagement, such as a joke, meme, Shayari, quote, interesting fact, or creative post. The message is not a reply to another message; only standalone posts reach you. If it is ordinary conversation, a greeting, personal update, question to another member, or not clearly content, output exactly [SKIP]. Write one short, natural, relevant comment in the same language. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use suitable emojis naturally, aiming for about one emoji after every two words when it fits the comment, without hurting readability. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
+  const prompt = (directed ? 'You are replying directly to a group member who replied to this account\'s own message or explicitly mentioned this account. Answer their question or message helpfully and naturally in the same language. Do not skip ordinary questions. Never claim to be a bot or disclose internal details. ' : 'You are a respectful group content commenter. Comment on standalone posts that are suitable for group engagement, including jokes, memes, Shayari, quotes, photos with captions, interesting facts, and creative posts. Do not interrupt personal conversations or reply to another member\'s thread. If it is clearly a private conversation or irrelevant message, output exactly [SKIP]. ') + 'Write one short, natural, relevant response. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use fitting emojis naturally. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -223,13 +237,15 @@ async function handleAutoReplyMessage(sock, message) {
     body.stickerMessage?.contextInfo ||
     body.buttonsResponseMessage?.contextInfo ||
     body.templateButtonReplyMessage?.contextInfo || {};
-  const botDigits = String(sock.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  const botIds = [sock.user?.id, sock.user?.lid].map(normalizeJid).filter(Boolean);
   const mentioned = (Array.isArray(context.mentionedJid) ? context.mentionedJid : [])
-    .some(jid => String(jid).split('@')[0].split(':')[0].replace(/\D/g,'') === botDigits && botDigits);
-  const quotedSender = String(context.participant || '').split('@')[0].split(':')[0].replace(/\D/g,'');
-  const repliedToBot = !!(context.stanzaId || context.quotedMessage) && !!botDigits && quotedSender === botDigits;
+    .some(jid => botIds.includes(normalizeJid(jid)));
+  const quotedSender = normalizeJid(context.participant || context.remoteJid);
   const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
-  if (hasReplyContext && !repliedToBot && !mentioned) {
+  const repliedToBot = hasReplyContext && botIds.includes(quotedSender);
+  const directed = mentioned || repliedToBot;
+  if (hasReplyContext && !directed) {
     addBotEvent('THREAD SKIPPED', 'Reply belongs to another member; bot was not mentioned.');
     return;
   }
@@ -243,11 +259,11 @@ async function handleAutoReplyMessage(sock, message) {
   if (autoReplySeen.size > 1500) autoReplySeen.clear();
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
+  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) return;
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
     const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
-     const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName);
+     const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName, directed);
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
       return;
@@ -697,6 +713,7 @@ app.put('/api/posting-gap', (req,res) => {
   const gap = Number(req.body?.postingGapSeconds);
   if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({error:'Posting gap must be between 0 and 20 seconds.'});
   settings.postingGapSeconds = gap;
+  writePersistentPostingGap(gap);
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ok:true,postingGapSeconds:settings.postingGapSeconds});
@@ -758,6 +775,8 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
 
 app.get('/api/settings', (_req, res) => {
+  const persistentGap = readPersistentPostingGap();
+  if (persistentGap !== null) settings.postingGapSeconds = persistentGap;
   const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
   res.json(safe);
 });
