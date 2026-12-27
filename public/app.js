@@ -459,13 +459,12 @@ async function renderApiKeys() {
 }
 $('#add-api').addEventListener('click', async () => {
   const provider = $('#api-provider').value;
-  const label = $('#api-label').value.trim();
   const secret = $('#api-secret').value.trim();
-  if (!label || !secret) { $('#api-note').textContent = 'Provider, label और API key भरें।'; return; }
+  if (!secret) { $('#api-note').textContent = 'API key पेस्ट करें।'; return; }
   try {
-    const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,secret})});
+    const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret})});
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not save API key.');
-    $('#api-secret').value = ''; $('#api-label').value = '';
+    $('#api-secret').value = '';
     $('#api-note').textContent = 'API key सुरक्षित रूप से सेव हो गई। AI फीचर्स इसी API Manager से key लेंगे।';
     await loadSettings(); await renderApiKeys(); showToast('API key added.');
   } catch (error) { $('#api-note').textContent = error.message; }
