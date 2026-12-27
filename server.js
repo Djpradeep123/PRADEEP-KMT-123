@@ -140,10 +140,24 @@ function getIncomingMessageText(message) {
   const body = message?.message || {};
   return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
 }
+function isBotPrivateInfoRequest(text) {
+  const q = String(text || '').toLowerCase();
+  const patterns = [
+    /\b(api\s*key|secret\s*key|password|passcode|otp|pairing\s*code|session\s*file|token|cookie|private\s*key)\b/i,
+    /\b(owner|admin|developer|creator)\b.{0,35}\b(number|phone|email|address|password|details|identity|name|contact)\b/i,
+    /\b(bot|dashboard|server|database|hosting|account|group)\b.{0,45}\b(private|personal|secret|internal|login|credentials|source\s*code|configuration|config|api|key|password|number|phone|email|address|details|setup|kaise\s*banaya)\b/i,
+    /\b(private|personal|secret|internal)\b.{0,35}\b(bot|dashboard|server|database|account|owner|admin|developer|creator|api|group|users?)\b/i,
+    /(?:बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|एडमिन|मालिक|डेवलपर).{0,45}(?:निजी|प्राइवेट|गुप्त|पासवर्ड|एपीआई|की|नंबर|फोन|ईमेल|लॉगिन|सेटिंग|सोर्स कोड|कैसे बनाया|किसने बनाया)/i,
+    /(?:निजी|प्राइवेट|गुप्त|पासवर्ड|एपीआई की|लॉगिन|सोर्स कोड).{0,40}(?:जानकारी|डिटेल|बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट)/i
+  ];
+  return patterns.some(pattern => pattern.test(q));
+}
+const BOT_PRIVATE_INFO_REPLY = 'इस बॉट की निजी जानकारी के लिए कृपया Pradeep KMT से पूछें। मुझे इसकी निजी जानकारी साझा करने की अनुमति नहीं है।';
+
 async function generateAutoReplyWithFailover(text) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'Reply naturally and briefly to this WhatsApp group message. Use Hindi by default, but match the message language. Do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
+  const prompt = 'You are the public-facing assistant for Pradeep KMT Bot. Never reveal private, confidential, or internal bot information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, internal configuration, or how the private bot setup works. If asked for any such information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary non-private questions, reply naturally and briefly. Use Hindi by default, match the message language, do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -195,7 +209,8 @@ async function handleAutoReplyMessage(sock, message) {
   if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
-    const reply = await generateAutoReplyWithFailover(text);
+    const reply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text);
+    if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private bot information request redirected to Pradeep KMT.');
     await sock.sendMessage(groupId, { text: reply }, { quoted: message });
     autoReplyLastSent.set(cooldownKey, Date.now());
     waHealth.sendSuccess++; waHealth.lastActivity = new Date().toISOString();
