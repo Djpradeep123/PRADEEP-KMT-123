@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Posting Groups','auto-reply-groups':'Auto Reply Groups','posting-gap':'Posting Gap',pairing:'Pairing'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Posting Groups','auto-reply-groups':'Auto Reply Groups','posting-gap':'Posting Gap',pairing:'Pairing','bot-control':'Bot Control Center'};
 
 function openPage(name) {
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
@@ -187,6 +187,17 @@ $('#save-posting-gap').addEventListener('click', async () => {
   } catch(e) { $('#gap-settings-note').textContent = e.message; }
 });
 
+async function loadControlStatus(){
+ try{const r=await fetch('/api/control/status');const d=await r.json();if(!r.ok)throw new Error(d.error||'Status unavailable');
+ $('#runtime-status').textContent=d.process.running?'RUNNING':'STOPPED';$('#runtime-status').className='pill '+(d.process.running?'on':'off');
+ $('#runtime-revision').textContent=d.revision;$('#runtime-branch').textContent=d.branch;$('#runtime-behind').textContent=d.behind;
+ $('#runtime-note').textContent=d.process.error||(d.behind?'GitHub updates available.':'No pending updates.');
+ }catch(e){$('#runtime-note').textContent=e.message;}
+}
+$('#check-updates').addEventListener('click',loadControlStatus);
+$('#run-git-pull').addEventListener('click',async()=>{if(!confirm('Pull latest fast-forward update from origin/main?'))return;$('#update-note').textContent='Checking and downloading…';try{const r=await fetch('/api/control/update',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Update failed');$('#update-note').textContent=d.message+(d.output?' '+d.output:'');await loadControlStatus();}catch(e){$('#update-note').textContent=e.message;}});
+$('#start-bot').addEventListener('click',async()=>{ $('#process-note').textContent='Starting…';try{const r=await fetch('/api/control/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Start failed');$('#process-note').textContent=d.message;setTimeout(loadControlStatus,1200);}catch(e){$('#process-note').textContent=e.message;}});
+$('#restart-bot').addEventListener('click',async()=>{if(!confirm('Restart the bot now? Dashboard may briefly disconnect.'))return;$('#process-note').textContent='Restarting…';try{const r=await fetch('/api/control/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Restart failed');$('#process-note').textContent=d.message;}catch(e){$('#process-note').textContent=e.message;}});
 async function refreshWhatsApp() {
   try {
     const response = await fetch('/api/whatsapp/status');
