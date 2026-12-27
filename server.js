@@ -240,7 +240,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
       auth: state,
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
-      browser: ['PRADEEPK', 'Chrome', '1.0.0'],
+      browser: ['प्रदीप केएमटी', 'Chrome', '1.0.0'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
