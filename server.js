@@ -220,7 +220,7 @@ app.post('/api/library/manual', (req, res) => {
 });
 
 
-app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:funTexts.filter(x=>x.status==='posted').length,group:settings.funGroup||''}));
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:funTexts.filter(x=>x.status==='posted').length,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
 app.post('/api/fun/photo',(req,res)=>{
   funPhotoUpload.single('photo')(req,res,async error=>{
     if(error)return res.status(400).json({error:error.message||'Photo upload failed.'});
@@ -249,11 +249,6 @@ app.post('/api/fun/texts',(req,res)=>{
   writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
 });
 app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
-app.put('/api/fun/settings',(req,res)=>{
-  const group=String(req.body?.group||'').trim();
-  if(group&&!Array.isArray(settings.groups)||group&&!settings.groups.some(x=>x.id===group))return res.status(400).json({error:'Choose a group from the loaded WhatsApp groups.'});
-  settings.funGroup=group;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.json({ok:true,group});
-});
 
 app.get('/api/content/library', (_req, res) => {
   res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status, sentGroups }) => ({ id, caption, status, sentGroups })) });
@@ -427,6 +422,7 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
     item.sentGroups.push(groupId);
     if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
     else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
+    else if(mode==='fun')writeJsonArray(FUN_TEXT_FILE,funTexts);
     else writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
     const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
   }
@@ -482,18 +478,18 @@ async function runAiPostingCycle(){
 }
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
- const group=String(settings.funGroup||'');
+ const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const item=funTexts.find(x=>x.status!=='posted');
- if(!group||!item||!funPhoto?.filename)return;
+ if(!groups.length||!item||!funPhoto?.filename)return;
  funPostingBusy=true;
  try{
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
   if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
   const formatted=settings.postFormat?applySelfChatFormat(item.text,settings.postFormat):item.text;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\\n\\n');
-  const sent=await waSocket.sendMessage(group,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption});
-  if(!sent?.key?.id)throw new Error('WhatsApp did not confirm the Fun post.');
-  item.status='posted';item.postedAt=new Date().toISOString();writeJsonArray(FUN_TEXT_FILE,funTexts);
+  item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
+  const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
+  if(done){item.status='posted';item.postedAt=new Date().toISOString();writeJsonArray(FUN_TEXT_FILE,funTexts);}
   const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
  }catch(e){console.error('[Fun] Post retained for retry:',e.message);}
  finally{funPostingBusy=false;}
@@ -667,7 +663,7 @@ app.patch('/api/modes/:mode', (req, res) => {
     if(!waStatus.connected||!waSocket)return res.status(409).json({ok:false,error:'WhatsApp कनेक्ट नहीं है।'});
     if(!funPhoto?.filename)return res.status(409).json({ok:false,error:'Fun में पहले एक फोटो अपलोड करें।'});
     if(!funTexts.some(x=>x.status!=='posted'))return res.status(409).json({ok:false,error:'Fun में पोस्ट करने के लिए Shayari/Jokes जोड़ें।'});
-    if(!settings.funGroup)return res.status(409).json({ok:false,error:'Fun के लिए एक WhatsApp Group चुनकर सेव करें।'});
+    if(!Array.isArray(settings.postingGroups)||!settings.postingGroups.length)return res.status(409).json({ok:false,error:'पहले Posting Groups में कम से कम एक ग्रुप चुनकर सेव करें।'});
     if(!String(settings.watermark||'').trim())return res.status(409).json({ok:false,error:'Global Watermark खाली है। पहले Watermark सेव करें।'});
   }
   if (req.body.enabled && ['manual','ai','content','media'].includes(mode)) {
