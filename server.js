@@ -61,7 +61,7 @@ let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
 let funTexts = readJsonArray(FUN_TEXT_FILE);
 let funPhoto = (() => { try { return JSON.parse(fs.readFileSync(FUN_PHOTO_FILE,'utf8')); } catch { return null; } })();
 const writeFunPhoto = value => fs.writeFileSync(FUN_PHOTO_FILE,JSON.stringify(value,null,2),{mode:0o600});
-const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun photo supports JPG, PNG, WEBP and GIF.'))});
+const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun photo supports JPG, PNG, WEBP and GIF.'))});
 const mediaUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
 const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const photoUpload = multer({
