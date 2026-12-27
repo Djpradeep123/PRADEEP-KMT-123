@@ -586,6 +586,8 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
 });
 
+app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
+
 app.get('/api/settings', (_req, res) => {
   const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
   res.json(safe);
