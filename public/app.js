@@ -148,6 +148,15 @@ async function importPastedShayari() {
   $('#clipboard-shayari').value = '';
 }
 $('#import-pasted-shayari').addEventListener('click', importPastedShayari);
+$('#clear-shayari').addEventListener('click', () => {
+  if (!uniqueShayariItems.size) { $('#txt-info').textContent = 'Shayari / Jokes list is already empty.'; return; }
+  if (!window.confirm('Clear all imported Shayari / Jokes from this dashboard session?')) return;
+  uniqueShayariItems.clear();
+  $('#clipboard-shayari').value = '';
+  $('#shayari-file').value = '';
+  updateManualTextCount();
+  $('#txt-info').textContent = 'Shayari / Jokes count cleared.';
+});
 $('#paste-from-clipboard').addEventListener('click', async () => {
   try {
     if (!navigator.clipboard?.readText) throw new Error('Clipboard access is not available here. Tap the box and paste normally.');
@@ -183,6 +192,18 @@ async function uploadManualPhotos(fileList) {
 }
 $('#manual-photos').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
 $('#manual-folder').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
+$('#clear-manual-photos').addEventListener('click', async () => {
+  if (!Number($('#library-total').textContent)) { $('#manual-photo-info').textContent = 'Photo library is already empty.'; return; }
+  if (!window.confirm('Permanently delete all photos in the shared Manual / AI photo library?')) return;
+  $('#manual-photo-info').textContent = 'Clearing photos…';
+  try {
+    const response = await fetch('/api/library/manual', { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not clear photos.');
+    await loadManualLibrary();
+    $('#manual-photo-info').textContent = result.removed + ' photos removed · 0 remaining';
+  } catch (error) { $('#manual-photo-info').textContent = error.message; }
+});
 async function loadManualLibrary() {
   try {
     const response = await fetch('/api/library/manual', { cache: 'no-store' });
@@ -195,9 +216,24 @@ async function loadManualLibrary() {
     if (grid) grid.replaceChildren();
   } catch {}
 }
+$('#clear-content-files').addEventListener('click', () => {
+  if (!$('#content-photos').files.length) { $('#content-count-note').textContent = 'No content files selected.'; return; }
+  if (!window.confirm('Clear selected Content photos from this page?')) return;
+  $('#content-photos').value = '';
+  $('#content-photo-count').textContent = '0';
+  $('#content-count-note').textContent = 'Content selection cleared.';
+});
 $('#content-photos').addEventListener('change', (e) => {
   const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
   $('#content-photo-count').textContent = files.length;
+});
+$('#clear-media-files').addEventListener('click', () => {
+  if (!$('#media-files').files.length) { $('#media-info').textContent = 'No media selected.'; return; }
+  if (!window.confirm('Clear selected Media files from this page?')) return;
+  $('#media-files').value = '';
+  $('#media-info').textContent = 'Media selection cleared.';
+  $('#media-photo-count').textContent = '0';
+  $('#media-video-count').textContent = '0';
 });
 $('#media-files').addEventListener('change', (e) => {
   const files = [...e.target.files];
