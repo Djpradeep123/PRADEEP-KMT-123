@@ -277,13 +277,13 @@ async function refreshWhatsApp() {
       $('#pair-message').textContent = 'WhatsApp linked successfully. Your device is connected.';
       $('#pair-code-wrap').hidden = true;
     }
-    $('#wa-pill').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
-    $('#wa-pill').className = 'pill ' + (connected ? 'on' : 'off');
     const state = connected ? 'connected' : String(data.state || 'disconnected').toLowerCase();
-    const stateLabel = connected ? 'CONNECTED' : state === 'connecting' ? 'CONNECTING' : state === 'error' ? 'ERROR' : 'DISCONNECTED';
-    $('#pair-status').textContent = stateLabel;
-    $('#pair-status').className = 'pill ' + (connected ? 'on' : 'off');
-    $('#wa-detail').textContent = connected ? 'Connected number: ' + (data.phone || 'linked device') : (data.lastError || 'Pair a number to connect WhatsApp.');
+    const stateLabel = connected ? 'CONNECTED' : state === 'connecting' || state === 'reconnecting' ? 'CONNECTING' : state === 'error' ? 'ERROR' : 'DISCONNECTED';
+    const pairStatus = $('#pair-status');
+    if (pairStatus) {
+      pairStatus.textContent = stateLabel;
+      pairStatus.className = 'pill ' + (connected ? 'on' : 'off');
+    }
     $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'Not connected';
     $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect WhatsApp to view account details.';
     $('#wa-profile-state').textContent = connected ? '● CONNECTED' : '● DISCONNECTED';
