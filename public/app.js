@@ -287,7 +287,19 @@ function renderSavedGroups(){
  $('#reply-groups-note').textContent=saved.autoReplyGroups.length+' selected groups restored · Load Groups only for new groups.';
 }
 async function restoreSavedGroups(){
- try{const r=await fetch('/api/groups/saved',{cache:'no-store'});const d=await r.json();window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;window.savedGroupSettings={postingGroups:d.postingGroups||[],autoReplyGroups:d.autoReplyGroups||[]};renderSavedGroups();}catch{}
+ try{
+  const r=await fetch('/api/groups/saved',{cache:'no-store'});const d=await r.json();
+  window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;
+  window.savedGroupSettings={postingGroups:d.postingGroups||[],autoReplyGroups:d.autoReplyGroups||[]};renderSavedGroups();
+  const selected=[...window.savedGroupSettings.postingGroups,...window.savedGroupSettings.autoReplyGroups];
+  const missing=selected.some(id=>!window.cachedGroups.some(group=>group.id===id));
+  if(!window.cachedGroups.length||missing){
+   for(let attempt=0;attempt<8;attempt++){
+    try{const live=await fetch('/api/whatsapp/groups',{cache:'no-store'});if(!live.ok)throw new Error('WhatsApp not ready');const fresh=await live.json();window.cachedGroups=fresh.groups||[];availableGroups=window.cachedGroups;renderSavedGroups();$('#posting-groups-note').textContent=window.savedGroupSettings.postingGroups.length+' selected groups restored · '+(fresh.liveCount??availableGroups.length)+' groups synced.';$('#reply-groups-note').textContent=window.savedGroupSettings.autoReplyGroups.length+' selected groups restored · group list synced.';break;}
+    catch{await new Promise(resolve=>setTimeout(resolve,2000));}
+   }
+  }
+ }catch{}
 }
 async function loadGroupsFor(target, noteId) {
   $('#' + noteId).textContent = 'Checking WhatsApp for new groups…';
