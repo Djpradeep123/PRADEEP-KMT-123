@@ -980,5 +980,6 @@ app.listen(PORT, '127.0.0.1', () => {
   setInterval(runContentPostingCycle, 3000);
   setInterval(runManualPostingCycle, 3000);
   setInterval(runAiPostingCycle, 3000);
-  setInterval(runMediaPostingCycle, 3000);\n  setInterval(runFunPostingCycle, 3000);
+  setInterval(runMediaPostingCycle, 3000);
+  setInterval(runFunPostingCycle, 3000);
 });
