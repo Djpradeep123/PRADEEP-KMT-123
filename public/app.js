@@ -267,7 +267,7 @@ $('#start-bot').addEventListener('click',async()=>{ $('#process-note').textConte
 $('#restart-bot').addEventListener('click',async()=>{if(!await showConfirm({title:'Restart bot?',message:'The bot process will restart. WhatsApp and dashboard services may briefly disconnect.',confirmText:'Restart now',icon:'↻',danger:true}))return;$('#process-note').textContent='Restarting…';try{const r=await fetch('/api/control/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Restart failed');$('#process-note').textContent=d.message;}catch(e){$('#process-note').textContent=e.message;}});
 async function refreshWhatsApp() {
   try {
-    const response = await fetch('/api/whatsapp/status', { cache: 'no-store' });
+    const response = await fetch('/api/whatsapp/status?ts=' + Date.now(), { cache: 'no-store' });
     const data = await response.json();
     const reportedState = String(data.state || '').toLowerCase();
     const connected = data.connected === true || reportedState === 'connected';
