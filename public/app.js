@@ -106,12 +106,43 @@ $('#save-watermark').addEventListener('click', async () => {
 });
 $('#watermark-text').addEventListener('input', () => $('#watermark-preview').textContent = $('#watermark-text').value || 'Your watermark');
 
+const uniqueShayariItems = new Set();
+function parseNumberedItems(value) {
+  const lines = String(value || '').replace(/\r/g, '').split('\n');
+  const items = [];
+  let current = [];
+  for (const line of lines) {
+    if (/^\s*\d+[.)]\s*/.test(line)) {
+      if (current.length) items.push(current.join('\n').trim());
+      current = [line.replace(/^\s*\d+[.)]\s*/, '').trim()];
+    } else if (current.length) current.push(line.trim());
+  }
+  if (current.length) items.push(current.join('\n').trim());
+  return items.map(x => x.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+function updateManualTextCount() {
+  $('#manual-text-count').textContent = uniqueShayariItems.size;
+  $('#txt-info').textContent = uniqueShayariItems.size + ' unique Shayari / joke items added';
+}
+async function addShayariText(value) {
+  const items = parseNumberedItems(value);
+  let added = 0;
+  for (const item of items) {
+    if (!uniqueShayariItems.has(item)) { uniqueShayariItems.add(item); added++; }
+  }
+  updateManualTextCount();
+  return { added, duplicates: items.length - added };
+}
 $('#shayari-file').addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
-  $('#txt-info').textContent = file.name + ' selected · ' + Math.round(file.size / 1024) + ' KB';
-  $('#manual-text').value = await file.text();
-  updateManualTextCount();
+  try {
+    const result = await addShayariText(await file.text());
+    $('#txt-info').textContent = result.added + ' new items added · ' + result.duplicates + ' duplicates skipped · ' + uniqueShayariItems.size + ' total';
+  } catch (error) {
+    $('#txt-info').textContent = 'Could not read TXT file.';
+  }
+  event.target.value = '';
 });
 async function uploadManualPhotos(fileList) {
   const files = [...fileList].filter((file) => file.type.startsWith('image/'));
@@ -124,11 +155,7 @@ async function uploadManualPhotos(fileList) {
     const response = await fetch('/api/library/manual', { method: 'POST', body: form });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Upload failed');
-    const bits = [];
-    if (result.added.length) bits.push(result.added.length + ' added');
-    if (result.duplicates.length) bits.push(result.duplicates.length + ' duplicate(s) skipped');
-    if (result.rejected.length) bits.push(result.rejected.length + ' rejected');
-    info.textContent = bits.join(' · ') + '. Total library: ' + result.total;
+    info.textContent = result.added.length + ' new photos added · ' + result.duplicates.length + ' duplicates skipped · ' + result.total + ' total';
     await loadManualLibrary();
   } catch (error) { info.textContent = error.message; }
 }
@@ -136,30 +163,28 @@ $('#manual-photos').addEventListener('change', async (e) => { await uploadManual
 $('#manual-folder').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
 async function loadManualLibrary() {
   try {
-    const response = await fetch('/api/library/manual');
+    const response = await fetch('/api/library/manual', { cache: 'no-store' });
     const data = await response.json();
     $('#library-total').textContent = data.total || 0;
     $('#manual-photo-count').textContent = data.total || 0;
-    $('#manual-text-count').textContent = countNumberedItems($('#manual-text').value);
     $('#ai-photo-count').textContent = data.total || 0;
+    $('#manual-photo-info').textContent = (data.total || 0) + ' photos added';
     const grid = $('#photo-library-grid');
-    grid.replaceChildren();
-    for (const item of data.items || []) {
-      const card = document.createElement('div');
-      card.className = 'library-photo';
-      const img = document.createElement('img');
-      img.src = item.url;
-      img.alt = item.name || 'Library photo';
-      const caption = document.createElement('span');
-      caption.textContent = item.name || 'Photo';
-      card.append(img, caption);
-      grid.append(card);
-    }
-    if (!data.total) $('#manual-photo-info').textContent = 'Your shared photo library is empty.';
+    if (grid) grid.replaceChildren();
   } catch {}
 }
-$('#content-photos').addEventListener('change', (e) => { $('#content-photo-count').textContent = e.target.files.length; });
-$('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#media-photo-count').textContent = photos; $('#media-video-count').textContent = videos; });
+$('#content-photos').addEventListener('change', (e) => {
+  const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
+  $('#content-photo-count').textContent = files.length;
+});
+$('#media-files').addEventListener('change', (e) => {
+  const files = [...e.target.files];
+  const photos = files.filter(f => f.type.startsWith('image/')).length;
+  const videos = files.filter(f => f.type.startsWith('video/')).length;
+  $('#media-info').textContent = (photos + videos) + ' media items selected';
+  $('#media-photo-count').textContent = photos;
+  $('#media-video-count').textContent = videos;
+});
 function refreshMediaWatermarkPreview() {
   const choice = $('#media-watermark-choice').value;
   const globalText = $('#watermark-text').value || '';
@@ -170,16 +195,6 @@ function refreshMediaWatermarkPreview() {
 $('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
 $('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
 $('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-choice')) refreshMediaWatermarkPreview(); });
-
-
-function countNumberedItems(value) { return (String(value || '').match(/^\s*\d+[.)](?:\s.*)?$/gm) || []).length; }
-function updateManualTextCount() { $('#manual-text-count').textContent = countNumberedItems($('#manual-text').value); }
-$('#manual-text').addEventListener('input', updateManualTextCount);
-$('#save-manual-text').addEventListener('click', () => {
-  const value = $('#manual-text').value.trim();
-  $('#txt-info').textContent = value ? countNumberedItems(value) + ' numbered text items loaded in this screen. Persistent import is not enabled yet.' : 'Add content first.';
-  updateManualTextCount();
-});
 
 
 
