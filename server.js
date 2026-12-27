@@ -114,6 +114,7 @@ app.post('/api/library/manual', (req, res) => {
       const added = [];
       const duplicates = [];
       const rejected = [];
+      const batchHashes = new Set();
       for (const file of (req.files || [])) {
         try {
           if (!file.mimetype.startsWith('image/')) {
@@ -123,11 +124,12 @@ app.post('/api/library/manual', (req, res) => {
           }
           const buffer = fs.readFileSync(file.path);
           const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-          if (photoLibrary.some((item) => item.hash === hash)) {
+          if (batchHashes.has(hash)) {
             duplicates.push(file.originalname);
             fs.rmSync(file.path, { force: true });
             continue;
           }
+          batchHashes.add(hash);
           const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heif' };
           const filename = hash + (extByMime[file.mimetype] || '.img');
           const destination = path.join(LIBRARY_DIR, filename);
@@ -166,14 +168,17 @@ app.post('/api/content/upload', (req, res) => {
   contentUpload.array('photos', 100)(req, res, (error) => {
     if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
     const added = [], duplicates = [];
+    const batchHashes = new Set();
     for (const file of (req.files || [])) {
       const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
-      if (contentLibrary.some(item => item.hash === hash)) { duplicates.push(file.originalname); continue; }
+      if (batchHashes.has(hash)) { duplicates.push(file.originalname); continue; }
+      batchHashes.add(hash);
       const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
-      const filename = hash + ext;
+      const id = crypto.randomUUID();
+      const filename = hash + '-' + id + ext;
       try {
-        fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer, { flag: 'wx' });
-        const item = { id: hash, hash, filename, caption: '', status: 'pending', addedAt: new Date().toISOString() };
+        fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer);
+        const item = { id, hash, filename, caption: '', status: 'pending', addedAt: new Date().toISOString() };
         contentLibrary.push(item); added.push(item.id);
       } catch {}
     }
