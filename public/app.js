@@ -25,6 +25,10 @@ async function loadSettings() {
     $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
+    $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
+    $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
+    $('#home-posting-gap').value = data.postingGapSeconds ?? 0;
+    $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
   } catch {}
 }
 function updateModeStatus(mode, enabled) {
@@ -152,6 +156,19 @@ $('#load-groups').addEventListener('click', async () => {
     $('#group-settings-note').textContent = availableGroups.length + ' groups loaded.';
   } catch(e) { $('#group-settings-note').textContent = e.message; }
 });
+
+$('#home-posting-gap').addEventListener('input', e => $('#home-gap-value').textContent = e.target.value + ' sec');
+$('#home-save-gap').addEventListener('click', async () => {
+  const gap = Number($('#home-posting-gap').value);
+  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+  try {
+    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups:saved.postingGroups,autoReplyGroups:saved.autoReplyGroups,postingGapSeconds:gap})});
+    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Could not save gap');
+    $('#posting-gap').value = gap; $('#gap-value').textContent = gap + ' sec';
+    $('#home-gap-note').textContent = 'Saved successfully.';
+  } catch(e) { $('#home-gap-note').textContent = e.message; }
+});
+
 $('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
 $('#save-group-settings').addEventListener('click', async () => {
   const postingGroups = $('[data-group-target="posting-group-list"]:checked').map(x=>x.value);
@@ -162,6 +179,10 @@ $('#save-group-settings').addEventListener('click', async () => {
     const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
     window.savedGroupSettings = {postingGroups,autoReplyGroups};
     $('#auto-reply-group-count').textContent = autoReplyGroups.length;
+    $('#home-posting-groups').textContent = postingGroups.length;
+    $('#home-reply-groups').textContent = autoReplyGroups.length;
+    $('#home-posting-gap').value = postingGapSeconds;
+    $('#home-gap-value').textContent = postingGapSeconds + ' sec';
     $('#group-settings-note').textContent = 'Saved: '+postingGroups.length+' posting groups · '+autoReplyGroups.length+' Auto Reply groups · '+postingGapSeconds+' sec gap.';
   } catch(e) { $('#group-settings-note').textContent = e.message; }
 });
