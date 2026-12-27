@@ -50,7 +50,7 @@ app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAg
 
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
-  groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0,
+  groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
   apiKeys: [],
   updatedAt: null
@@ -155,6 +155,17 @@ app.put('/api/group-settings', (req, res) => {
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: gap });
+});
+
+app.put('/api/auto-reply-settings', (req, res) => {
+  const percentage = Number(req.body?.percentage);
+  if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
+    return res.status(400).json({ error: 'Reply percentage must be between 0 and 100.' });
+  }
+  settings.autoReplyPercentage = percentage;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, autoReplyPercentage: percentage });
 });
 
 app.get('/api/control/status', async (_req,res) => {
