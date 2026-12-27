@@ -395,6 +395,19 @@ async function saveGroupSelection(kind) {
 }
 $('#save-posting-groups').addEventListener('click', () => saveGroupSelection('posting'));
 $('#save-reply-groups').addEventListener('click', () => saveGroupSelection('reply'));
+async function refreshSavedGroupCounts(){
+  try{
+    const response=await fetch('/api/groups/saved',{cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();
+    const postingCount=Number(data.postingGroupCount ?? (data.postingGroups||[]).length);
+    const replyCount=Number(data.autoReplyGroupCount ?? (data.autoReplyGroups||[]).length);
+    if($('#home-posting-groups'))$('#home-posting-groups').textContent=postingCount;
+    if($('#home-reply-groups'))$('#home-reply-groups').textContent=replyCount;
+    if($('#auto-reply-group-count'))$('#auto-reply-group-count').textContent=replyCount;
+    if($('#page-auto-reply-groups'))$('#page-auto-reply-groups').textContent=replyCount;
+  }catch{}
+}
 async function persistPostingGap(gap) {
   const note = $('#home-gap-note');
   if (note) note.textContent = 'Saving…';
@@ -563,6 +576,8 @@ $('#add-api').addEventListener('click', async () => {
 });
 
 loadPostingGap();
+refreshSavedGroupCounts();
+setInterval(refreshSavedGroupCounts,3000);
 loadSettings();
 renderApiKeys();
 loadManualLibrary();
