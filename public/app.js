@@ -273,9 +273,12 @@ async function refreshWhatsApp() {
     $('#wa-top-status').textContent = connected ? 'WhatsApp connected' : 'WhatsApp ' + (data.state || 'disconnected');
     $('#wa-pill').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
     $('#wa-pill').className = 'pill ' + (connected ? 'on' : 'off');
-    $('#pair-status').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
+    const state = connected ? 'connected' : String(data.state || 'disconnected').toLowerCase();
+    const stateLabel = connected ? 'CONNECTED' : state === 'connecting' ? 'CONNECTING' : state === 'error' ? 'ERROR' : 'DISCONNECTED';
+    $('#pair-status').textContent = stateLabel;
     $('#pair-status').className = 'pill ' + (connected ? 'on' : 'off');
     $('#wa-detail').textContent = connected ? 'Connected number: ' + (data.phone || 'linked device') : (data.lastError || 'Pair a number to connect WhatsApp.');
+    $('#disconnect-wa').hidden = !connected;
     $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'Not connected';
     $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect WhatsApp to view account details.';
     $('#wa-profile-state').textContent = connected ? '● CONNECTED' : '● DISCONNECTED';
@@ -289,22 +292,39 @@ async function refreshWhatsApp() {
 }
 $('#request-code').addEventListener('click', async () => {
   const phone = $('#phone-number').value.trim();
-  $('#pair-message').textContent = 'Requesting pairing code…';
+  const digits = phone.replace(/\\D/g, '');
+  if (digits.length < 8 || digits.length > 15) {
+    $('#pair-message').textContent = 'Enter the full phone number with country code (8–15 digits).';
+    return;
+  }
+  const button = $('#request-code');
+  button.disabled = true;
+  button.textContent = 'Requesting…';
+  $('#pair-message').textContent = 'Connecting to WhatsApp and requesting a pairing code…';
   $('#pair-code').hidden = true;
   try {
-    const response = await fetch('/api/whatsapp/pair', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})});
+    const response = await fetch('/api/whatsapp/pair', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:digits})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Pairing failed');
     $('#pair-code').textContent = result.code;
     $('#pair-code').hidden = false;
-    $('#pair-message').textContent = result.message;
+    $('#pair-message').textContent = 'Code generated. On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number, then enter this code.';
+    await refreshWhatsApp();
   } catch (error) {
     $('#pair-message').textContent = error.message;
+    await refreshWhatsApp();
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Get pairing code';
   }
 });
 $('#disconnect-wa').addEventListener('click', async () => {
   if (!await showConfirm({title:'Disconnect WhatsApp?',message:'The currently linked WhatsApp session will be disconnected from this dashboard.',confirmText:'Disconnect',icon:'!',danger:true})) return;
-  await fetch('/api/whatsapp/disconnect', {method:'POST'});
+  const response = await fetch('/api/whatsapp/disconnect', {method:'POST'});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) { $('#pair-message').textContent = result.error || 'Could not disconnect WhatsApp.'; return; }
+  $('#pair-code').hidden = true;
+  $('#pair-message').textContent = 'WhatsApp disconnected.';
   await refreshWhatsApp();
 });
 $('#add-api').addEventListener('click', () => {
