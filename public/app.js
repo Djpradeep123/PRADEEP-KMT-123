@@ -80,11 +80,15 @@ async function refreshWhatsApp() {
     $('#pair-status').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
     $('#pair-status').className = 'pill ' + (connected ? 'on' : 'off');
     $('#wa-detail').textContent = connected ? 'Connected number: ' + (data.phone || 'linked device') : (data.lastError || 'Pair a number to connect WhatsApp.');
-    $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'WhatsApp not connected';
-    $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect your WhatsApp to show account details here.';
+    $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'Not connected';
+    $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect WhatsApp to view account details.';
     $('#wa-profile-state').textContent = connected ? '● CONNECTED' : '● DISCONNECTED';
     $('#wa-profile-state').classList.toggle('connected', connected);
-    $('#wa-profile-icon').textContent = connected ? '✓' : '◉';
+    $('#wa-profile-type').textContent = connected ? 'Linked WhatsApp account' : 'Account details';
+    const profilePic = $('#wa-profile-pic');
+    const fallback = $('#wa-profile-fallback');
+    if (connected && data.profilePic) { profilePic.src = data.profilePic; profilePic.hidden = false; fallback.hidden = true; }
+    else { profilePic.hidden = true; profilePic.removeAttribute('src'); fallback.hidden = false; }
   } catch {}
 }
 $('#request-code').addEventListener('click', async () => {
