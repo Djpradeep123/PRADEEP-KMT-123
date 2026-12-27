@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Posting Groups','auto-reply-groups':'Auto Reply Groups','posting-gap':'Posting Gap',pairing:'Pairing','bot-control':'Bot Control Center'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management','posting-gap':'Posting Gap',pairing:'Pairing','bot-control':'Bot Control Center'};
 
 
 function showConfirm({title='Please confirm',message='Are you sure?',confirmText='Continue',danger=false,icon='?'}={}) {
@@ -22,7 +22,7 @@ function showToast(message,type='info') {
 }
 
 function openPage(name) {
-  if (name === 'auto-reply-groups') name = 'posting-groups';
+  if (name === 'posting-groups') name = 'auto-reply-groups';
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
   $$('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.page === name));
   $('#page-title').textContent = titles[name] || 'Dashboard';
