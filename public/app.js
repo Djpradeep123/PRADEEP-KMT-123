@@ -194,9 +194,8 @@ async function uploadManualPhotos(fileList) {
     if (!response.ok) throw new Error(result.error || 'Upload failed');
     info.textContent = result.added.length + ' new photos added · ' + result.duplicates.length + ' duplicates skipped · ' + result.total + ' total';
     await loadManualLibrary();
-loadMediaCount();
-restoreSavedGroups();
-loadContentCount();
+    loadMediaCount();
+    loadContentCount();
   } catch (error) { info.textContent = error.message; }
 }
 $('#manual-photos').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
@@ -502,5 +501,6 @@ renderApiKeys();
 loadManualLibrary();
 loadMediaCount();
 loadContentCount();
+restoreSavedGroups();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
