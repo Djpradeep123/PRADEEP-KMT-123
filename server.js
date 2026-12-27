@@ -366,18 +366,44 @@ app.post('/api/whatsapp/pair', async (req, res) => {
 
 app.post('/api/whatsapp/disconnect', async (_req, res) => {
   try {
+    // Keep a private local recovery copy before an explicit user-requested reset.
+    const backupRoot = path.join(__dirname, '.session-backups');
+    await fs.promises.mkdir(backupRoot, { recursive: true });
+    let backupPath = null;
+    try {
+      const entries = await fs.promises.readdir(SESSION_DIR);
+      if (entries.length) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        backupPath = path.join(backupRoot, `session-${stamp}`);
+        await fs.promises.cp(SESSION_DIR, backupPath, { recursive: true, errorOnExist: true });
+        const backups = (await fs.promises.readdir(backupRoot, { withFileTypes: true }))
+          .filter(entry => entry.isDirectory() && entry.name.startsWith('session-'))
+          .map(entry => entry.name)
+          .sort()
+          .reverse();
+        for (const stale of backups.slice(5)) {
+          await fs.promises.rm(path.join(backupRoot, stale), { recursive: true, force: true });
+        }
+      }
+    } catch (backupError) {
+      throw new Error('Session backup failed; reset was cancelled to protect your current login. ' + backupError.message);
+    }
+
     if (waSocket) {
       try { await waSocket.logout(); } catch {}
       try { waSocket.end(new Error('WhatsApp session reset by user.')); } catch {}
       waSocket = null;
     }
-    // Remove the locally saved auth state, including an incomplete/partially registered pairing.
     await fs.promises.rm(SESSION_DIR, { recursive: true, force: true });
     await fs.promises.mkdir(SESSION_DIR, { recursive: true });
     waStatus = { connected: false, state: 'disconnected', phone: null, name: null, profilePic: null, lastError: null };
-    res.json({ ok: true, message: 'Saved WhatsApp session cleared. You can request a fresh pairing code.' });
+    res.json({
+      ok: true,
+      message: 'WhatsApp session reset. A private local backup was saved before reset.',
+      backupSaved: !!backupPath
+    });
   } catch (error) {
-    res.status(500).json({ error: 'Could not clear the saved WhatsApp session: ' + error.message });
+    res.status(500).json({ error: 'Could not reset the WhatsApp session: ' + error.message });
   }
 });
 
