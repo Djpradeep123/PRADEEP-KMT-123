@@ -152,12 +152,12 @@ function isBotPrivateInfoRequest(text) {
   ];
   return patterns.some(pattern => pattern.test(q));
 }
-const BOT_PRIVATE_INFO_REPLY = 'इस बॉट की निजी जानकारी के लिए कृपया Pradeep KMT से पूछें। मुझे इसकी निजी जानकारी साझा करने की अनुमति नहीं है।';
+const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से पूछ लीजिए।';
 
 async function generateAutoReplyWithFailover(text) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are the public-facing assistant for Pradeep KMT Bot. Never reveal private, confidential, or internal bot information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, internal configuration, or how the private bot setup works. If asked for any such information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary non-private questions, reply naturally and briefly. Use Hindi by default, match the message language, do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
+  const prompt = 'You are a discreet WhatsApp group participant. Never reveal private, confidential, or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, internal configuration, or how any private setup works. Never identify yourself as a bot, AI, or automated system. If asked for any such information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary non-private questions, reply naturally and briefly. Use Hindi by default, match the message language, do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
