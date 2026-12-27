@@ -4,6 +4,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pino from 'pino';
+import multer from 'multer';
+import crypto from 'node:crypto';
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -17,9 +19,31 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, 'data');
 const SESSION_DIR = path.join(__dirname, '.sessions');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
+const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
+const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SESSION_DIR, { recursive: true });
+fs.mkdirSync(LIBRARY_DIR, { recursive: true });
+fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
+
+function readPhotoLibrary() {
+  try { return JSON.parse(fs.readFileSync(LIBRARY_INDEX_FILE, 'utf8')); } catch { return []; }
+}
+function writePhotoLibrary(items) {
+  fs.writeFileSync(LIBRARY_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 });
+}
+let photoLibrary = readPhotoLibrary();
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
+    filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  fileFilter: (_req, file, cb) => cb(null, /^image\\/(jpeg|png|webp|gif|heic|heif)$/.test(file.mimetype))
+});
+app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
 
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false },
@@ -48,6 +72,51 @@ let pairingInProgress = false;
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+
+app.get('/api/library/manual', (_req, res) => {
+  res.json({ items: photoLibrary, total: photoLibrary.length });
+});
+
+app.post('/api/library/manual', (req, res) => {
+  photoUpload.array('photos', 100)(req, res, (error) => {
+    if (error) return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Each photo must be 15 MB or smaller.' : (error.message || 'Photo upload failed.') });
+    (async () => {
+      const added = [];
+      const duplicates = [];
+      const rejected = [];
+      for (const file of (req.files || [])) {
+        try {
+          if (!file.mimetype.startsWith('image/')) {
+            rejected.push(file.originalname);
+            fs.rmSync(file.path, { force: true });
+            continue;
+          }
+          const buffer = fs.readFileSync(file.path);
+          const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+          if (photoLibrary.some((item) => item.hash === hash)) {
+            duplicates.push(file.originalname);
+            fs.rmSync(file.path, { force: true });
+            continue;
+          }
+          const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heif' };
+          const filename = hash + (extByMime[file.mimetype] || '.img');
+          const destination = path.join(LIBRARY_DIR, filename);
+          if (fs.existsSync(destination)) fs.rmSync(file.path, { force: true });
+          else fs.renameSync(file.path, destination);
+          const item = { id: hash, hash, filename, name: path.basename(file.originalname).slice(0, 180), url: '/media/manual/' + filename, size: file.size, type: file.mimetype, addedAt: new Date().toISOString() };
+          photoLibrary.push(item);
+          added.push(item);
+        } catch {
+          fs.rmSync(file.path, { force: true });
+          rejected.push(file.originalname);
+        }
+      }
+      writePhotoLibrary(photoLibrary);
+      res.json({ ok: true, added, duplicates, rejected, total: photoLibrary.length });
+    })().catch((err) => res.status(500).json({ error: err.message || 'Could not save photos.' }));
+  });
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
