@@ -196,3 +196,15 @@ body.modal-open{overflow:hidden}
 #photo-library-grid{display:none!important}
 #manual-text{display:none!important}
 #page-content textarea{display:none!important}
+
+/* WhatsApp profile: larger avatar and single-line heading */
+.wa-profile{grid-template-columns:104px minmax(0,1fr) auto;gap:18px}
+.wa-avatar-wrap{width:104px;height:104px;flex:0 0 104px}
+.wa-profile-info .eyebrow{white-space:nowrap;font-size:clamp(10px,2.8vw,13px);letter-spacing:.12em}
+.wa-profile-info{min-width:0}
+@media(max-width:600px){
+ .wa-profile{grid-template-columns:88px minmax(0,1fr) auto;gap:12px;padding:14px;min-height:124px}
+ .wa-avatar-wrap{width:88px;height:88px}
+ .wa-profile-info .eyebrow{font-size:10px;letter-spacing:.08em}
+ .wa-profile-info h2{font-size:18px}
+}
