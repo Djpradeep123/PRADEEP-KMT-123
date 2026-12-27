@@ -2,6 +2,25 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Posting Groups','auto-reply-groups':'Auto Reply Groups','posting-gap':'Posting Gap',pairing:'Pairing','bot-control':'Bot Control Center'};
 
+
+function showConfirm({title='Please confirm',message='Are you sure?',confirmText='Continue',danger=false,icon='?'}={}) {
+  return new Promise(resolve => {
+    const modal=$('#app-confirm'), ok=$('#app-confirm-ok'), cancel=$('#app-confirm-cancel');
+    $('#app-confirm-title').textContent=title; $('#app-confirm-message').textContent=message;
+    $('#app-confirm-icon').textContent=icon; ok.textContent=confirmText;
+    ok.className='modal-button '+(danger?'modal-danger':'modal-primary');
+    modal.hidden=false; document.body.classList.add('modal-open');
+    const close=value=>{modal.hidden=true;document.body.classList.remove('modal-open');ok.removeEventListener('click',yes);cancel.removeEventListener('click',no);modal.removeEventListener('click',outside);document.removeEventListener('keydown',escape);resolve(value);};
+    const yes=()=>close(true), no=()=>close(false), outside=e=>{if(e.target===modal)no();}, escape=e=>{if(e.key==='Escape')no();};
+    ok.addEventListener('click',yes);cancel.addEventListener('click',no);modal.addEventListener('click',outside);document.addEventListener('keydown',escape);
+    ok.focus();
+  });
+}
+function showToast(message,type='info') {
+  const toast=$('#app-toast');toast.textContent=message;toast.className='app-toast '+type;toast.hidden=false;
+  clearTimeout(window.__toastTimer);window.__toastTimer=setTimeout(()=>toast.hidden=true,3200);
+}
+
 function openPage(name) {
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
   $$('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.page === name));
@@ -49,7 +68,7 @@ $$('[data-mode]').forEach((input) => input.addEventListener('change', async () =
     updateModeStatus(mode, input.checked);
   } catch (error) {
     input.checked = !input.checked;
-    alert(error.message);
+    showToast(error.message,'error');
   }
 }));
 
@@ -195,9 +214,9 @@ async function loadControlStatus(){
  }catch(e){$('#runtime-note').textContent=e.message;}
 }
 $('#check-updates').addEventListener('click',loadControlStatus);
-$('#run-git-pull').addEventListener('click',async()=>{if(!confirm('Pull latest fast-forward update from origin/main?'))return;$('#update-note').textContent='Checking and downloading…';try{const r=await fetch('/api/control/update',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Update failed');$('#update-note').textContent=d.message+(d.output?' '+d.output:'');await loadControlStatus();}catch(e){$('#update-note').textContent=e.message;}});
+$('#run-git-pull').addEventListener('click',async()=>{if(!await showConfirm({title:'Update bot from GitHub?',message:'The latest safe fast-forward update from origin/main will be downloaded. Local changes will not be overwritten.',confirmText:'Pull updates',icon:'↓'}))return;$('#update-note').textContent='Checking and downloading…';try{const r=await fetch('/api/control/update',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Update failed');$('#update-note').textContent=d.message+(d.output?' '+d.output:'');await loadControlStatus();}catch(e){$('#update-note').textContent=e.message;}});
 $('#start-bot').addEventListener('click',async()=>{ $('#process-note').textContent='Starting…';try{const r=await fetch('/api/control/start',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Start failed');$('#process-note').textContent=d.message;setTimeout(loadControlStatus,1200);}catch(e){$('#process-note').textContent=e.message;}});
-$('#restart-bot').addEventListener('click',async()=>{if(!confirm('Restart the bot now? Dashboard may briefly disconnect.'))return;$('#process-note').textContent='Restarting…';try{const r=await fetch('/api/control/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Restart failed');$('#process-note').textContent=d.message;}catch(e){$('#process-note').textContent=e.message;}});
+$('#restart-bot').addEventListener('click',async()=>{if(!await showConfirm({title:'Restart bot?',message:'The bot process will restart. WhatsApp and dashboard services may briefly disconnect.',confirmText:'Restart now',icon:'↻',danger:true}))return;$('#process-note').textContent='Restarting…';try{const r=await fetch('/api/control/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Restart failed');$('#process-note').textContent=d.message;}catch(e){$('#process-note').textContent=e.message;}});
 async function refreshWhatsApp() {
   try {
     const response = await fetch('/api/whatsapp/status');
@@ -236,7 +255,7 @@ $('#request-code').addEventListener('click', async () => {
   }
 });
 $('#disconnect-wa').addEventListener('click', async () => {
-  if (!confirm('Disconnect the currently linked WhatsApp account?')) return;
+  if (!await showConfirm({title:'Disconnect WhatsApp?',message:'The currently linked WhatsApp session will be disconnected from this dashboard.',confirmText:'Disconnect',icon:'!',danger:true})) return;
   await fetch('/api/whatsapp/disconnect', {method:'POST'});
   await refreshWhatsApp();
 });
