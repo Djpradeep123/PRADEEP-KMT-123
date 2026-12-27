@@ -61,6 +61,7 @@ async function loadSettings() {
       updateModeStatus(mode, !!enabled);
     }
     $('#watermark-text').value = data.watermark || '';
+    if ($('#content-watermark')) $('#content-watermark').value = data.contentWatermark || '';
     $('#watermark-preview').textContent = data.watermark || 'Your watermark';
     $('#posting-gap').value = data.postingGapSeconds ?? 0;
     $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
@@ -188,6 +189,7 @@ async function uploadManualPhotos(fileList) {
     if (!response.ok) throw new Error(result.error || 'Upload failed');
     info.textContent = result.added.length + ' new photos added · ' + result.duplicates.length + ' duplicates skipped · ' + result.total + ' total';
     await loadManualLibrary();
+loadContentCount();
   } catch (error) { info.textContent = error.message; }
 }
 $('#manual-photos').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
@@ -216,16 +218,35 @@ async function loadManualLibrary() {
     if (grid) grid.replaceChildren();
   } catch {}
 }
-$('#clear-content-files').addEventListener('click', () => {
-  if (!$('#content-photos').files.length) { $('#content-count-note').textContent = 'No content files selected.'; return; }
-  if (!window.confirm('Clear selected Content photos from this page?')) return;
-  $('#content-photos').value = '';
-  $('#content-photo-count').textContent = '0';
-  $('#content-count-note').textContent = 'Content selection cleared.';
-});
-$('#content-photos').addEventListener('change', (e) => {
+async function loadContentCount() {
+  try { const r = await fetch('/api/content/library', { cache: 'no-store' }); const d = await r.json(); $('#content-count-note').textContent = d.total + ' content photos processed'; $('#content-photo-count').textContent = d.total; } catch {}
+}
+$('#content-photos').addEventListener('change', async (e) => {
   const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
-  $('#content-photo-count').textContent = files.length;
+  if (!files.length) return;
+  const form = new FormData(); files.forEach(file => form.append('photos', file, file.name));
+  $('#content-count-note').textContent = 'AI is reading text from ' + files.length + ' photo(s)…';
+  try {
+    const r = await fetch('/api/content/upload', { method: 'POST', body: form });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Content OCR failed.');
+    $('#content-count-note').textContent = d.added + ' added · ' + d.duplicates + ' duplicates skipped · ' + d.failed.length + ' failed · ' + d.total + ' total';
+    await loadContentCount();
+    if (d.failed.length) showToast(d.failed[0].error, 'error');
+  } catch (error) { $('#content-count-note').textContent = error.message; }
+  e.target.value = '';
+});
+$('#clear-content-files').addEventListener('click', async () => {
+  const r0 = await fetch('/api/content/library'); const d0 = await r0.json();
+  if (!d0.total) { $('#content-count-note').textContent = 'Content library is already empty.'; return; }
+  if (!await showConfirm({title:'Clear Content photos?',message:'This permanently removes all Content photos and their extracted captions. Manual Shayari/Jokes and the shared photo library will remain untouched.',confirmText:'Clear Content',danger:true})) return;
+  try { const r = await fetch('/api/content/library', { method:'DELETE' }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Clear failed'); await loadContentCount(); showToast(d.removed + ' Content photos cleared.'); }
+  catch (error) { showToast(error.message, 'error'); }
+});
+$('#save-content-watermark').addEventListener('click', async () => {
+  const text = $('#content-watermark').value.trim();
+  try { const r = await fetch('/api/content/watermark', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text}) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Save failed'); $('#content-watermark-note').textContent = 'Content watermark saved.'; }
+  catch (error) { $('#content-watermark-note').textContent = error.message; }
 });
 $('#clear-media-files').addEventListener('click', () => {
   if (!$('#media-files').files.length) { $('#media-info').textContent = 'No media selected.'; return; }
