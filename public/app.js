@@ -76,6 +76,21 @@ async function loadSettings() {
     $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
   } catch {}
 }
+let lastModeReasons = {};
+async function syncPostingModes(){
+ try{
+  const response=await fetch('/api/modes/state',{cache:'no-store'});if(!response.ok)return;
+  const data=await response.json();
+  for(const mode of ['manual','ai','content','media','fun']){
+   const enabled=!!data.modes?.[mode],input=document.querySelector('[data-mode="'+mode+'"]');
+   if(input)input.checked=enabled;
+   updateModeStatus(mode,enabled);
+   const reason=data.reasons?.[mode]||'';
+   if(reason&&lastModeReasons[mode]!==reason){showToast(mode.toUpperCase()+' auto OFF: '+reason,'error');lastModeReasons[mode]=reason;}
+  }
+ }catch{}
+}
+setInterval(syncPostingModes,4000);
 function updateModeStatus(mode, enabled) {
   const pill = $('#status-' + mode);
   if (!pill) return;
