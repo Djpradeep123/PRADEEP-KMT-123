@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark',groups:'Groups & Timing',pairing:'Pairing'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Posting Groups','auto-reply-groups':'Auto Reply Groups','posting-gap':'Posting Gap',pairing:'Pairing'};
 
 function openPage(name) {
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
@@ -127,64 +127,64 @@ $('#save-manual-text').addEventListener('click', () => {
 });
 
 
+
 let availableGroups = [];
-function renderGroupChoices() {
-  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
-  for (const [target, selected] of [['posting-group-list',saved.postingGroups],['autoreply-group-list',saved.autoReplyGroups]]) {
-    const root = $('#' + target);
-    root.replaceChildren();
-    if (!availableGroups.length) { root.textContent = 'No groups loaded.'; continue; }
-    for (const group of availableGroups) {
-      const label = document.createElement('label');
-      label.className = 'group-choice';
-      const input = document.createElement('input');
-      input.type = 'checkbox'; input.value = group.id; input.checked = selected.includes(group.id);
-      input.dataset.groupTarget = target;
-      const name = document.createElement('span'); name.textContent = group.name;
-      const count = document.createElement('small'); count.textContent = group.participants + ' members';
-      label.append(input,name,count); root.append(label);
-    }
+function renderOneGroupList(target, selected) {
+  const root = $('#' + target); root.replaceChildren();
+  if (!availableGroups.length) { root.textContent = 'No groups loaded.'; return; }
+  for (const group of availableGroups) {
+    const label = document.createElement('label'); label.className = 'group-choice';
+    const input = document.createElement('input'); input.type = 'checkbox'; input.value = group.id; input.checked = selected.includes(group.id);
+    const name = document.createElement('span'); name.textContent = group.name;
+    const count = document.createElement('small'); count.textContent = group.participants + ' members';
+    label.append(input,name,count); root.append(label);
   }
-  $('#auto-reply-group-count').textContent = (window.savedGroupSettings?.autoReplyGroups || []).length;
 }
-$('#load-groups').addEventListener('click', async () => {
-  $('#group-settings-note').textContent = 'Loading groups from WhatsApp…';
+async function loadGroupsFor(target, noteId) {
+  $('#' + noteId).textContent = 'Loading groups from WhatsApp…';
   try {
     const r = await fetch('/api/whatsapp/groups'); const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Could not load groups');
-    availableGroups = data.groups || []; renderGroupChoices();
-    $('#group-settings-note').textContent = availableGroups.length + ' groups loaded.';
-  } catch(e) { $('#group-settings-note').textContent = e.message; }
-});
-
+    availableGroups = data.groups || [];
+    const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+    renderOneGroupList(target, target === 'posting-group-list' ? saved.postingGroups : saved.autoReplyGroups);
+    $('#' + noteId).textContent = availableGroups.length + ' groups loaded.';
+  } catch(e) { $('#' + noteId).textContent = e.message; }
+}
+$('#load-posting-groups').addEventListener('click', () => loadGroupsFor('posting-group-list','posting-groups-note'));
+$('#load-reply-groups').addEventListener('click', () => loadGroupsFor('autoreply-group-list','reply-groups-note'));
+async function saveGroupSelection(kind) {
+  const isPosting = kind === 'posting';
+  const target = isPosting ? 'posting-group-list' : 'autoreply-group-list';
+  const note = isPosting ? 'posting-groups-note' : 'reply-groups-note';
+  const selected = $$('#' + target + ' input[type="checkbox"]:checked').map(x => x.value);
+  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+  const postingGroups = isPosting ? selected : saved.postingGroups;
+  const autoReplyGroups = isPosting ? saved.autoReplyGroups : selected;
+  const gap = Number($('#posting-gap').value || 0);
+  try {
+    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups,postingGapSeconds:gap})});
+    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
+    window.savedGroupSettings = {postingGroups,autoReplyGroups};
+    $('#home-posting-groups').textContent = postingGroups.length;
+    $('#home-reply-groups').textContent = autoReplyGroups.length;
+    $('#auto-reply-group-count').textContent = autoReplyGroups.length;
+    $('#' + note).textContent = selected.length + ' groups saved.';
+  } catch(e) { $('#' + note).textContent = e.message; }
+}
+$('#save-posting-groups').addEventListener('click', () => saveGroupSelection('posting'));
+$('#save-reply-groups').addEventListener('click', () => saveGroupSelection('reply'));
 $('#home-posting-gap').addEventListener('input', e => $('#home-gap-value').textContent = e.target.value + ' sec');
-$('#home-save-gap').addEventListener('click', async () => {
-  const gap = Number($('#home-posting-gap').value);
+$('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
+$('#save-posting-gap').addEventListener('click', async () => {
+  const gap = Number($('#posting-gap').value);
   const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
   try {
     const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups:saved.postingGroups,autoReplyGroups:saved.autoReplyGroups,postingGapSeconds:gap})});
     const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Could not save gap');
-    $('#posting-gap').value = gap; $('#gap-value').textContent = gap + ' sec';
-    $('#home-gap-note').textContent = 'Saved successfully.';
-  } catch(e) { $('#home-gap-note').textContent = e.message; }
-});
-
-$('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
-$('#save-group-settings').addEventListener('click', async () => {
-  const postingGroups = $('[data-group-target="posting-group-list"]:checked').map(x=>x.value);
-  const autoReplyGroups = $('[data-group-target="autoreply-group-list"]:checked').map(x=>x.value);
-  const postingGapSeconds = Number($('#posting-gap').value);
-  try {
-    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups,postingGapSeconds})});
-    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
-    window.savedGroupSettings = {postingGroups,autoReplyGroups};
-    $('#auto-reply-group-count').textContent = autoReplyGroups.length;
-    $('#home-posting-groups').textContent = postingGroups.length;
-    $('#home-reply-groups').textContent = autoReplyGroups.length;
-    $('#home-posting-gap').value = postingGapSeconds;
-    $('#home-gap-value').textContent = postingGapSeconds + ' sec';
-    $('#group-settings-note').textContent = 'Saved: '+postingGroups.length+' posting groups · '+autoReplyGroups.length+' Auto Reply groups · '+postingGapSeconds+' sec gap.';
-  } catch(e) { $('#group-settings-note').textContent = e.message; }
+    $('#home-posting-gap').value = gap; $('#home-gap-value').textContent = gap + ' sec';
+    $('#gap-settings-note').textContent = 'Posting gap saved: ' + gap + ' seconds.';
+  } catch(e) { $('#gap-settings-note').textContent = e.message; }
 });
 
 async function refreshWhatsApp() {
