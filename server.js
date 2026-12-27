@@ -535,6 +535,7 @@ app.delete('/api/media/library',async(_req,res)=>{
 let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false,funPostingBusy=false;
 const AI_QUEUE_FILE=path.join(DATA_DIR,'ai-queue.json');
 let aiQueue=readJsonArray(AI_QUEUE_FILE);
+const recentAiCaptions=[]; // in-memory only; no permanent caption archive
 async function sendQueueItemToGroups(item,payload,groups,mode){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   for(const groupId of groups){
@@ -585,11 +586,12 @@ async function runAiPostingCycle(){
   let job=aiQueue.find(x=>x.photoHash===photo.hash);
   if(!job){
   const language=String(settings.aiLanguage||'Hindi'),kind=String(settings.aiType||'Auto choose');
-  const prompt='Study the attached photo and create one original, natural '+language+' '+kind+' (Shayari or joke) suitable as a WhatsApp caption. Keep it concise, meaningful and specific to the image. IMPORTANT EMOJI STYLE: use suitable emojis throughout, aiming for one emoji after every two words (roughly 2 words + 1 emoji). Follow this rhythm on every line, not only at the end. Keep it readable and never insert emojis inside words. Return only the caption. Do not add a watermark.';
+  const recentExamples=recentAiCaptions.slice(-12).map((x,i)=>(i+1)+'. '+x).join('\n');
+   const prompt='Carefully inspect the attached photo and create ONE fresh WhatsApp caption in '+language+'. Requested content mode: '+kind+'. If mode is Auto choose, first decide what best fits THIS photo: write a joke only when the scene naturally supports a genuinely funny, witty observation; otherwise write a meaningful, expressive Shayari. Do not force jokes onto every image and do not turn every image into a mirror/beauty/looks compliment. Describe or creatively connect to specific visible details, mood, activity, setting, colors, objects, or situation in this particular photo. Across a batch of different photos, make every caption substantially different in idea, angle, opening words, structure, and punchline/theme. Avoid generic repeated templates and never reuse or lightly rephrase these recent captions:\n'+(recentExamples||'None yet')+'\nWrite natural, polished Hindi with a clear joke setup/punchline when choosing a joke, or poetic imagery/emotion when choosing Shayari. IMPORTANT EMOJI STYLE: use suitable emojis throughout, aiming for about one emoji after every two words, with emojis on every line; keep readable and never split words. Return only the caption. Do not mention AI, photo analysis, or add a watermark.';
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
-  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);writeJsonArray(AI_QUEUE_FILE,aiQueue);
+  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
   const formatted=settings.postFormat?applySelfChatFormat(job.caption,settings.postFormat):job.caption;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
