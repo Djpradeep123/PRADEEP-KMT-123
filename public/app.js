@@ -278,7 +278,6 @@ async function refreshWhatsApp() {
     $('#pair-status').textContent = stateLabel;
     $('#pair-status').className = 'pill ' + (connected ? 'on' : 'off');
     $('#wa-detail').textContent = connected ? 'Connected number: ' + (data.phone || 'linked device') : (data.lastError || 'Pair a number to connect WhatsApp.');
-    $('#disconnect-wa').hidden = !connected;
     $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'Not connected';
     $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect WhatsApp to view account details.';
     $('#wa-profile-state').textContent = connected ? '● CONNECTED' : '● DISCONNECTED';
@@ -338,12 +337,12 @@ $('#copy-pair-code').addEventListener('click', async () => {
   setTimeout(() => { $('#copy-pair-code').textContent = 'Copy code'; }, 2200);
 });
 $('#disconnect-wa').addEventListener('click', async () => {
-  if (!await showConfirm({title:'Disconnect WhatsApp?',message:'The currently linked WhatsApp session will be disconnected from this dashboard.',confirmText:'Disconnect',icon:'!',danger:true})) return;
+  if (!await showConfirm({title:'Disconnect and reset saved session?',message:'This clears the saved WhatsApp link from this project so you can request a fresh pairing code. You will need to link the account again.',confirmText:'Reset session',icon:'!',danger:true})) return;
   const response = await fetch('/api/whatsapp/disconnect', {method:'POST'});
   const result = await response.json().catch(() => ({}));
   if (!response.ok) { $('#pair-message').textContent = result.error || 'Could not disconnect WhatsApp.'; return; }
   $('#pair-code-wrap').hidden = true;
-  $('#pair-message').textContent = 'WhatsApp disconnected.';
+  $('#pair-message').textContent = 'Saved WhatsApp session cleared. You can request a fresh pairing code.';
   await refreshWhatsApp();
 });
 $('#add-api').addEventListener('click', () => {
