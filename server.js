@@ -76,6 +76,7 @@ app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAg
 
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
+  modeStopReasons: {}
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
@@ -96,6 +97,8 @@ function writeSettings(next) {
 }
 
 let settings = readSettings();
+settings.modeStopReasons = settings.modeStopReasons || {};
+function stopPostingMode(mode, reason) { if (!settings.modes[mode]) return; settings.modes[mode]=false; settings.modeStopReasons[mode]=String(reason||'Required content exhausted.').slice(0,240); settings.updatedAt=new Date().toISOString(); writeSettings(settings); console.log('[Posting] '+mode+' switched OFF: '+settings.modeStopReasons[mode]); }
 
 const FORMAT_LABELS = {
   B: 'Bold', I: 'Italic', M: 'Monospace',
@@ -321,7 +324,7 @@ async function runContentPostingCycle() {
   if (!groups.length) return;
   const now = Date.now();
   const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
-  if (!item) return;
+  if (!item) { stopPostingMode('content', contentLibrary.length ? 'सभी Content photos पोस्ट हो चुकी हैं या उनमें पढ़ने योग्य टेक्स्ट नहीं मिला।' : 'Content Photo Library खाली हो गई है।'); return; }
   contentPostingBusy = true;
   try {
     if (!item.caption) {
@@ -431,7 +434,7 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
 async function runManualPostingCycle(){
  if(manualPostingBusy||!settings.modes.manual||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- if(!groups.length||!photoLibrary.length||!manualTexts.length)return;
+ if(!photoLibrary.length||!manualTexts.length){stopPostingMode('manual',!photoLibrary.length?'Shared Photo Library में फोटो खत्म हो गई हैं।':'Manual Shayari / Jokes खत्म हो गए हैं।');return;} if(!groups.length)return;
  manualPostingBusy=true;
  try{
   let job=manualQueue[0];
@@ -454,7 +457,7 @@ async function runAiPostingCycle(){
  if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const key=settings.apiKeys.find(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
- if(!groups.length||!photoLibrary.length||!key)return;
+ if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;} if(!groups.length||!key)return;
  aiPostingBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
@@ -480,7 +483,7 @@ async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const item=funTexts.find(x=>x.status!=='posted');
- if(!groups.length||!item||!funPhoto?.filename)return;
+ if(!item){stopPostingMode('fun','Fun की सभी Shayari / Jokes पोस्ट हो चुकी हैं।');return;} if(!funPhoto?.filename){stopPostingMode('fun','Fun फोटो उपलब्ध नहीं है।');return;} if(!groups.length)return;
  funPostingBusy=true;
  try{
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
@@ -497,7 +500,7 @@ async function runFunPostingCycle(){
 async function runMediaPostingCycle(){
  if(mediaPostingBusy||!settings.modes.media||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- if(!groups.length||!mediaLibrary.length)return;
+ if(!mediaLibrary.length){stopPostingMode('media','Media Library की सभी फोटो / वीडियो पोस्ट हो चुकी हैं।');return;} if(!groups.length)return;
  mediaPostingBusy=true;
  try{
   const item=mediaLibrary.find(x=>x.status!=='posted');if(!item)return;
