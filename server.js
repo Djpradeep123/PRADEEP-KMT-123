@@ -268,9 +268,11 @@ async function connectWhatsAppForPairing(phoneNumber) {
         };
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
         socketClosedError = code
-          ? `WhatsApp closed the connection (status ${code}). Check network and session state, then retry.`
-          : 'WhatsApp closed the connection before pairing completed. Check the server log and retry.';
+          ? `WhatsApp closed the connection (status ${code}): ${reason}`
+          : `WhatsApp closed the connection before pairing completed: ${reason}`;
+        console.error('[WhatsApp] connection closed:', socketClosedError);
         waStatus = {
           connected: false,
           state: 'disconnected',
@@ -282,13 +284,18 @@ async function connectWhatsAppForPairing(phoneNumber) {
       }
     });
 
-    // Baileys needs a short moment to establish its WebSocket before the pairing query.
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    // Allow the WebSocket handshake a brief moment, but never leave the dashboard waiting forever.
+    await new Promise(resolve => setTimeout(resolve, 1200));
     if (socketClosedError) throw new Error(socketClosedError);
     if (!waSocket) throw new Error('WhatsApp socket was not initialized. Restart the dashboard server and retry.');
-    waStatus = { connected: false, state: 'connecting', phone: phoneNumber, lastError: null };
-    const code = await sock.requestPairingCode(phoneNumber);
+    waStatus = { connected: false, state: 'requesting-code', phone: phoneNumber, lastError: null };
+    const code = await Promise.race([
+      sock.requestPairingCode(phoneNumber),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code within 25 seconds. Check the internet connection and retry.')), 25000))
+    ]);
+    if (socketClosedError) throw new Error(socketClosedError);
     waStatus = { connected: false, state: 'pairing', phone: phoneNumber, lastError: null };
+    console.log('[WhatsApp] Pairing code generated successfully.');
     return code;
   } catch (error) {
     if (waSocket) {
