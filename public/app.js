@@ -88,7 +88,7 @@ $$('[data-mode]').forEach((input) => input.addEventListener('change', async () =
       method: 'PATCH', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({enabled: input.checked})
     });
-    if (!response.ok) throw new Error('Could not save mode state');
+    if (!response.ok) { const problem = await response.json().catch(() => ({})); throw new Error(problem.error || 'Could not save mode state'); }
     updateModeStatus(mode, input.checked);
   } catch (error) {
     input.checked = !input.checked;
