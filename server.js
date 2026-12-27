@@ -234,15 +234,22 @@ async function connectWhatsAppForPairing(phoneNumber) {
 
   try {
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    if (state.creds.registered) {
+      throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
+    }
     const { version } = await fetchLatestBaileysVersion();
     const sock = makeWASocket({
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
-      browser: ['Pradeep KMT', 'Chrome', '1.0.0']
+      browser: ['Pradeep KMT', 'Chrome', '1.0.0'],
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000
     });
     waSocket = sock;
+    let socketClosedError = null;
     sock.ev.on('creds.update', saveCreds);
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
@@ -261,22 +268,34 @@ async function connectWhatsAppForPairing(phoneNumber) {
         };
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
+        socketClosedError = code
+          ? `WhatsApp closed the connection (status ${code}). Check network and session state, then retry.`
+          : 'WhatsApp closed the connection before pairing completed. Check the server log and retry.';
         waStatus = {
           connected: false,
           state: 'disconnected',
           phone: null,
           name: null,
           profilePic: null,
-          lastError: code ? `WhatsApp disconnected (code ${code}).` : 'WhatsApp connection closed.'
+          lastError: socketClosedError
         };
-        if (code !== DisconnectReason.loggedOut) {
-          // Reconnection is intentionally left to an explicit dashboard action.
-        }
       }
     });
 
+    // Baileys needs a short moment to establish its WebSocket before the pairing query.
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    if (socketClosedError) throw new Error(socketClosedError);
+    if (!waSocket) throw new Error('WhatsApp socket was not initialized. Restart the dashboard server and retry.');
+    waStatus = { connected: false, state: 'connecting', phone: phoneNumber, lastError: null };
     const code = await sock.requestPairingCode(phoneNumber);
+    waStatus = { connected: false, state: 'pairing', phone: phoneNumber, lastError: null };
     return code;
+  } catch (error) {
+    if (waSocket) {
+      try { waSocket.end(error); } catch {}
+      waSocket = null;
+    }
+    throw error;
   } finally {
     pairingInProgress = false;
   }
