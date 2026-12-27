@@ -341,6 +341,70 @@ async function connectWhatsAppForPairing(phoneNumber) {
   }
 }
 
+
+let restoreAttempt = 0;
+async function restoreWhatsAppSession() {
+  if (waSocket || pairingInProgress) return;
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    if (!state.creds.registered) {
+      console.log('[WhatsApp] No saved linked session found; waiting for manual pairing.');
+      return;
+    }
+    const { version } = await fetchLatestBaileysVersion();
+    const sock = makeWASocket({
+      version,
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      printQRInTerminal: false,
+      browser: ['प्रदीप केएमटी', 'Chrome', '1.0.0'],
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+      markOnlineOnConnect: true
+    });
+    waSocket = sock;
+    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
+      if (connection === 'open') {
+        restoreAttempt = 0;
+        let profilePic = null;
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
+        waStatus = {
+          connected: true,
+          state: 'connected',
+          phone: sock.user?.id?.split(':')[0] || null,
+          name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic,
+          lastSeen: new Date().toISOString(),
+          lastError: null
+        };
+        console.log('[WhatsApp] Saved session restored and connected.');
+      } else if (connection === 'close') {
+        const code = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
+        if (waSocket === sock) waSocket = null;
+        waStatus = {
+          connected: false,
+          state: code === DisconnectReason.restartRequired ? 'reconnecting' : 'disconnected',
+          phone: null,
+          name: null,
+          profilePic: null,
+          lastError: `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`
+        };
+        if (code === DisconnectReason.restartRequired && restoreAttempt < 3) {
+          restoreAttempt += 1;
+          setTimeout(() => restoreWhatsAppSession(), 1000 * restoreAttempt);
+        }
+      }
+    });
+  } catch (error) {
+    waSocket = null;
+    waStatus = { connected: false, state: 'error', phone: null, lastError: 'Saved WhatsApp session could not be restored: ' + error.message };
+    console.error('[WhatsApp] startup session restore failed:', error.message);
+  }
+}
+
 app.post('/api/whatsapp/pair', async (req, res) => {
   const raw = String(req.body?.phone || '');
   const phone = raw.replace(/[^0-9]/g, '');
@@ -409,4 +473,5 @@ app.post('/api/whatsapp/disconnect', async (_req, res) => {
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
+  restoreWhatsAppSession();
 });
