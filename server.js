@@ -151,6 +151,14 @@ async function handleSelfChatFormatCommand(sock, message) {
 
 let waSocket = null;
 let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
+const waHealth={connectedSince:null,reconnects:0,sendSuccess:0,sendErrors:0,lastActivity:null,lastDisconnect:null};
+app.get('/api/whatsapp/health',(_req,res)=>{
+ const connected=!!waStatus.connected;
+ const uptimeMs=connected&&waHealth.connectedSince?Date.now()-waHealth.connectedSince:0;
+ const signals=waHealth.reconnects+waHealth.sendErrors;
+ const risk=signals>=8?'HIGH':signals>=3?'MEDIUM':'LOW';
+ res.json({connected,state:waStatus.state,phone:waStatus.phone||null,reconnects:waHealth.reconnects,sendSuccess:waHealth.sendSuccess,sendErrors:waHealth.sendErrors,uptimeMs,lastActivity:waHealth.lastActivity,lastDisconnect:waHealth.lastDisconnect,risk,signalCount:signals});
+});
 let pairingInProgress = false;
 let controlBusy = false;
 const CONTROL_PROCESS = 'pradeep-kmt-123';
@@ -754,6 +762,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
         console.log('[WhatsApp] New login credentials received.');
       }
       if (connection === 'open') {
+        waHealth.connectedSince=Date.now();
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
         waSocket = sock;
@@ -768,6 +777,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
         };
         console.log('[WhatsApp] Connection opened successfully.');
       } else if (connection === 'close') {
+        waHealth.reconnects++;waHealth.connectedSince=null;waHealth.lastDisconnect=new Date().toISOString();
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
         const message = code
@@ -872,6 +882,7 @@ async function restoreWhatsAppSession() {
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
+        waHealth.connectedSince=Date.now();
         restoreAttempt = 0;
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
@@ -886,6 +897,7 @@ async function restoreWhatsAppSession() {
         };
         console.log('[WhatsApp] Saved session restored and connected.');
       } else if (connection === 'close') {
+        waHealth.reconnects++;waHealth.connectedSince=null;waHealth.lastDisconnect=new Date().toISOString();
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
         if (waSocket === sock) waSocket = null;
