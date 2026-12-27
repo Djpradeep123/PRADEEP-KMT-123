@@ -270,7 +270,12 @@ async function refreshWhatsApp() {
     const response = await fetch('/api/whatsapp/status');
     const data = await response.json();
     const connected = !!data.connected;
-    $('#wa-top-status').textContent = connected ? 'WhatsApp connected' : 'WhatsApp ' + (data.state || 'disconnected');
+    const topState = connected ? 'connected' : String(data.state || 'disconnected').replace(/-/g, ' ');
+    $('#wa-top-status').textContent = 'WhatsApp ' + topState;
+    if (connected) {
+      $('#pair-message').textContent = 'WhatsApp linked successfully. Your device is connected.';
+      $('#pair-code-wrap').hidden = true;
+    }
     $('#wa-pill').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
     $('#wa-pill').className = 'pill ' + (connected ? 'on' : 'off');
     const state = connected ? 'connected' : String(data.state || 'disconnected').toLowerCase();
