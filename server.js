@@ -1005,7 +1005,8 @@ async function connectWhatsAppForPairing(phoneNumber) {
         console.log('[WhatsApp] New login credentials received.');
       }
       if (connection === 'open') {
-        bindGroupsToWhatsAppAccount(sock.user?.id, requestedPairingPhone);\n        requestedPairingPhone = null;
+        bindGroupsToWhatsAppAccount(sock.user?.id, requestedPairingPhone);
+        requestedPairingPhone = null;
         waHealth.connectedSince=Date.now();
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
