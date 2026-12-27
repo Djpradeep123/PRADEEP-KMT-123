@@ -239,3 +239,11 @@ body.modal-open{overflow:hidden}
  .api-mini-metrics{gap:3px!important;padding:8px 5px!important}
  .api-mini-metrics .metric strong{font-size:clamp(14px,4.2vw,19px)!important}
 }
+
+
+/* Fun is a full-width control card directly below Posting Gap. */
+.fun-home-card{grid-column:1/-1;display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.fun-home-card .home-tool-top{flex-wrap:wrap}
+.fun-home-card .switch-row{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
+.fun-home-card .secondary-button{align-self:flex-start;margin-top:4px}
+@media(max-width:600px){.fun-home-card{grid-column:1/-1;padding:13px 14px}.fun-home-card h3{font-size:16px}.fun-home-card p{font-size:11px;min-height:0}}
