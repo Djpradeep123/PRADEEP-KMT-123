@@ -377,7 +377,8 @@ async function refreshWhatsApp() {
     $('#wa-profile-type').textContent = connected ? 'Linked WhatsApp account' : 'Account details';
     const profilePic = $('#wa-profile-pic');
     const fallback = $('#wa-profile-fallback');
-    if (connected && data.profilePic) { profilePic.src = data.profilePic; profilePic.hidden = false; fallback.hidden = true; }
+    profilePic.onerror = () => { profilePic.hidden = true; fallback.hidden = false; };
+    if (connected && data.profilePic) { profilePic.hidden = false; fallback.hidden = true; profilePic.src = data.profilePic; }
     else { profilePic.hidden = true; profilePic.removeAttribute('src'); fallback.hidden = false; }
   } catch {}
 }
