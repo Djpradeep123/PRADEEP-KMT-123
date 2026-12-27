@@ -108,16 +108,23 @@ $('#watermark-text').addEventListener('input', () => $('#watermark-preview').tex
 
 const uniqueShayariItems = new Set();
 function parseNumberedItems(value) {
-  const lines = String(value || '').replace(/\r/g, '').split('\n');
-  const items = [];
-  let current = [];
-  for (const line of lines) {
-    if (/^\s*\d+[.)]\s*/.test(line)) {
-      if (current.length) items.push(current.join('\n').trim());
-      current = [line.replace(/^\s*\d+[.)]\s*/, '').trim()];
-    } else if (current.length) current.push(line.trim());
+  const raw = String(value || '').replace(/\r/g, '').trim();
+  if (!raw) return [];
+  const lines = raw.split('\n');
+  const numbered = lines.some(line => /^\s*\d+[.)]\s*/.test(line));
+  let items = [];
+  if (numbered) {
+    let current = [];
+    for (const line of lines) {
+      if (/^\s*\d+[.)]\s*/.test(line)) {
+        if (current.length) items.push(current.join('\n').trim());
+        current = [line.replace(/^\s*\d+[.)]\s*/, '').trim()];
+      } else if (current.length) current.push(line.trim());
+    }
+    if (current.length) items.push(current.join('\n').trim());
+  } else {
+    items = raw.split(/\n\s*\n+/).map(item => item.trim());
   }
-  if (current.length) items.push(current.join('\n').trim());
   return items.map(x => x.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 function updateManualTextCount() {
@@ -133,6 +140,21 @@ async function addShayariText(value) {
   updateManualTextCount();
   return { added, duplicates: items.length - added };
 }
+async function importPastedShayari() {
+  const value = $('#clipboard-shayari').value;
+  if (!value.trim()) { $('#txt-info').textContent = 'Paste your Shayari / jokes first.'; return; }
+  const result = await addShayariText(value);
+  $('#txt-info').textContent = result.added + ' new items added · ' + result.duplicates + ' duplicates skipped · ' + uniqueShayariItems.size + ' total';
+  $('#clipboard-shayari').value = '';
+}
+$('#import-pasted-shayari').addEventListener('click', importPastedShayari);
+$('#paste-from-clipboard').addEventListener('click', async () => {
+  try {
+    if (!navigator.clipboard?.readText) throw new Error('Clipboard access is not available here. Tap the box and paste normally.');
+    $('#clipboard-shayari').value = await navigator.clipboard.readText();
+    $('#txt-info').textContent = 'Clipboard text ready. Tap Import pasted content.';
+  } catch (error) { $('#txt-info').textContent = error.message || 'Tap the box and paste using your keyboard clipboard.'; }
+});
 $('#shayari-file').addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
