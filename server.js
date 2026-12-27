@@ -126,7 +126,8 @@ async function handleSelfChatFormatCommand(sock, message) {
   console.log('[Format] Self Chat style changed:', mode);
   return true;
 }
-\nlet waSocket = null;
+
+let waSocket = null;
 let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
 let pairingInProgress = false;
 let controlBusy = false;
