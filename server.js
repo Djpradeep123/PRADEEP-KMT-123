@@ -25,10 +25,13 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
 const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
 const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
+const CONTENT_DIR = path.join(__dirname, 'uploads', 'content');
+const CONTENT_INDEX_FILE = path.join(DATA_DIR, 'content-library.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SESSION_DIR, { recursive: true });
 fs.mkdirSync(LIBRARY_DIR, { recursive: true });
+fs.mkdirSync(CONTENT_DIR, { recursive: true });
 fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
 
 function readPhotoLibrary() {
@@ -38,6 +41,10 @@ function writePhotoLibrary(items) {
   fs.writeFileSync(LIBRARY_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 });
 }
 let photoLibrary = readPhotoLibrary();
+function readContentLibrary() { try { return JSON.parse(fs.readFileSync(CONTENT_INDEX_FILE, 'utf8')); } catch { return []; } }
+function writeContentLibrary(items) { fs.writeFileSync(CONTENT_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 }); }
+let contentLibrary = readContentLibrary();
+const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const photoUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
@@ -52,6 +59,7 @@ const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
   groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
+  contentWatermark: '',
   apiKeys: [],
   updatedAt: null
 };
@@ -140,6 +148,52 @@ app.post('/api/library/manual', (req, res) => {
   });
 });
 
+
+app.get('/api/content/library', (_req, res) => {
+  res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status }) => ({ id, caption, status })) });
+});
+app.delete('/api/content/library', (_req, res) => {
+  let removed = 0;
+  for (const item of contentLibrary) {
+    if (item.filename && path.basename(item.filename) === item.filename) {
+      try { fs.rmSync(path.join(CONTENT_DIR, item.filename), { force: true }); removed++; } catch {}
+    }
+  }
+  contentLibrary = [];
+  writeContentLibrary(contentLibrary);
+  res.json({ ok: true, removed, total: 0 });
+});
+app.post('/api/content/upload', (req, res) => {
+  contentUpload.array('photos', 100)(req, res, async (error) => {
+    if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: 'OCR चालू करने के लिए .env में GEMINI_API_KEY सेट करें।' });
+    const added = [], duplicates = [], failed = [];
+    for (const file of (req.files || [])) {
+      const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+      if (contentLibrary.some(item => item.hash === hash)) { duplicates.push(file.originalname); continue; }
+      try {
+        const base64 = file.buffer.toString('base64');
+        const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve the original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent, or add any text. If there is no readable text, return exactly [NO_TEXT]. Return only the transcription.';
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.mimetype, data: base64 } }] }], generationConfig: { temperature: 0 } })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR request failed.');
+        const caption = String(payload.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim() || '');
+        if (!caption || caption === '[NO_TEXT]') throw new Error('No readable text found in image.');
+        const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
+        const filename = hash + ext;
+        fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer, { flag: 'wx' });
+        const item = { id: hash, hash, filename, caption, status: 'ready', addedAt: new Date().toISOString() };
+        contentLibrary.push(item); added.push({ id: item.id, caption: item.caption, status: item.status });
+      } catch (e) { failed.push({ name: file.originalname, error: e.message }); }
+    }
+    writeContentLibrary(contentLibrary);
+    res.json({ ok: true, added: added.length, duplicates: duplicates.length, failed, total: contentLibrary.length });
+  });
+});
 
 app.get('/api/whatsapp/groups', async (_req, res) => {
   if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
@@ -235,6 +289,13 @@ app.put('/api/watermark', (req, res) => {
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ ok: true, watermark: settings.watermark });
+});
+
+app.put('/api/content/watermark', (req, res) => {
+  settings.contentWatermark = String(req.body?.text || '').trim().slice(0, 240);
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, watermark: settings.contentWatermark });
 });
 
 app.get('/api/whatsapp/status', async (_req, res) => {
