@@ -157,7 +157,7 @@ const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से
 async function generateAutoReplyWithFailover(text) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are a discreet WhatsApp group participant. Never reveal private, confidential, or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, internal configuration, or how any private setup works. Never identify yourself as a bot, AI, or automated system. If asked for any such information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary non-private questions, reply naturally and briefly. Use Hindi by default, match the message language, do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
+  const prompt = 'You are a concise, courteous WhatsApp group conversational assistant. Never reveal private, confidential, or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, or internal configuration. Never claim to be a human. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' For ordinary messages, answer the actual question directly and naturally in the same language as the sender. Keep replies polished, relevant, and brief. Do not add unnecessary follow-up questions, generic greetings, filler, decorative symbols, or emojis. For Shayari or creative-content requests, preserve the requested style and wording; do not add unrelated commentary. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -209,8 +209,9 @@ async function handleAutoReplyMessage(sock, message) {
   if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
-    const reply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text);
-    if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private bot information request redirected to Pradeep KMT.');
+    const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text);
+    const reply = settings.postFormat ? applySelfChatFormat(rawReply, settings.postFormat) : rawReply;
+    if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sock.sendMessage(groupId, { text: reply }, { quoted: message });
     autoReplyLastSent.set(cooldownKey, Date.now());
     waHealth.sendSuccess++; waHealth.lastActivity = new Date().toISOString();
