@@ -327,13 +327,17 @@ app.post('/api/whatsapp/pair', async (req, res) => {
 app.post('/api/whatsapp/disconnect', async (_req, res) => {
   try {
     if (waSocket) {
-      await waSocket.logout();
+      try { await waSocket.logout(); } catch {}
+      try { waSocket.end(new Error('WhatsApp session reset by user.')); } catch {}
       waSocket = null;
     }
-    waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
-    res.json({ ok: true });
+    // Remove the locally saved auth state, including an incomplete/partially registered pairing.
+    await fs.promises.rm(SESSION_DIR, { recursive: true, force: true });
+    await fs.promises.mkdir(SESSION_DIR, { recursive: true });
+    waStatus = { connected: false, state: 'disconnected', phone: null, name: null, profilePic: null, lastError: null };
+    res.json({ ok: true, message: 'Saved WhatsApp session cleared. You can request a fresh pairing code.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Could not clear the saved WhatsApp session: ' + error.message });
   }
 });
 
