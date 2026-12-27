@@ -30,6 +30,25 @@ function openPage(name) {
 $$('[data-page]').forEach((btn) => btn.addEventListener('click', () => openPage(btn.dataset.page)));
 $$('[data-open]').forEach((btn) => btn.addEventListener('click', () => openPage(btn.dataset.open)));
 
+function updateApiHealth(data) {
+  const keys = Array.isArray(data.apiKeys) ? data.apiKeys : [];
+  const active = keys.filter(k => k.status === 'active' || k.status === 'verified').length;
+  const problem = keys.filter(k => ['error','invalid','quota-exceeded','needs-attention'].includes(String(k.status || '').toLowerCase())).length;
+  const total = keys.length;
+  const pct = total ? Math.round(active / total * 100) : 0;
+  $('#api-total').textContent = total;
+  $('#api-active').textContent = active;
+  $('#api-problem').textContent = problem;
+  $('#api-percent').textContent = pct + '%';
+  $('#home-api-active').textContent = active;
+  $('#home-api-problem').textContent = problem;
+  const state = $('#home-api-state');
+  state.textContent = total ? (problem ? 'CHECK REQUIRED' : (active ? 'MONITORED' : 'UNVERIFIED')) : 'NOT CONFIGURED';
+  state.className = 'pill ' + (problem ? 'off' : (active ? 'on' : 'off'));
+  $('#home-api-note').textContent = total
+    ? total + ' key(s) registered · ' + active + ' active · ' + problem + ' need attention. Live checks depend on provider verification being connected.'
+    : 'No API keys are registered. Provider verification and live quota monitoring are not connected yet.';
+}
 async function loadSettings() {
   try {
     const response = await fetch('/api/settings');
@@ -46,6 +65,7 @@ async function loadSettings() {
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
     $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 50;
     $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 50) + '%';
+    updateApiHealth(data);
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
