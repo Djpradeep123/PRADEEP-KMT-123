@@ -292,7 +292,8 @@ function renderSavedGroups(){
  const saved=window.savedGroupSettings||{postingGroups:[],autoReplyGroups:[]};
  if(!Array.isArray(window.cachedGroups)||!window.cachedGroups.length)return;
  renderOneGroupList('posting-group-list',saved.postingGroups);
- renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);\n  renderFunGroupOptions();
+ renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
+  renderFunGroupOptions();
  $('#posting-groups-note').textContent=saved.postingGroups.length+' selected groups restored · Load Groups only for new groups.';
  $('#reply-groups-note').textContent=saved.autoReplyGroups.length+' selected groups restored · Load Groups only for new groups.';
 }
