@@ -112,19 +112,23 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.modeStopReasons = settings.modeStopReasons || {};
 settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
-function bindGroupsToWhatsAppAccount(rawJid) {
-  const phone = String(rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+let requestedPairingPhone = null;
+function bindGroupsToWhatsAppAccount(rawJid, explicitlyPairedPhone = null) {
+  const phone = String(explicitlyPairedPhone || rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   if (!phone) return;
   const previous = String(settings.groupsAccountPhone || '');
-  if (previous !== phone) {
-    if (previous || (Array.isArray(settings.groups) && settings.groups.length)) {
-      settings.groups = [];
-      settings.postingGroups = [];
-      settings.autoReplyGroups = [];
-      settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, autoReply:false};
-      settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'WhatsApp account changed. Select groups again.', ai:'WhatsApp account changed. Select groups again.', content:'WhatsApp account changed. Select groups again.', media:'WhatsApp account changed. Select groups again.', fun:'WhatsApp account changed. Select groups again.', autoReply:'WhatsApp account changed. Select groups again.'};
-      console.log('[WhatsApp] Account changed; cleared cached groups and group selections.');
-    }
+  // Restored/reconnected sockets are the same account. Only a deliberate new
+  // pairing request can invalidate group selections.
+  const confirmedNewAccount = Boolean(explicitlyPairedPhone && previous && previous !== phone);
+  if (confirmedNewAccount) {
+    settings.groups = [];
+    settings.postingGroups = [];
+    settings.autoReplyGroups = [];
+    settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, autoReply:false};
+    settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'New WhatsApp number linked. Select groups for this number.', ai:'New WhatsApp number linked. Select groups for this number.', content:'New WhatsApp number linked. Select groups for this number.', media:'New WhatsApp number linked. Select groups for this number.', fun:'New WhatsApp number linked. Select groups for this number.', autoReply:'New WhatsApp number linked. Select groups for this number.'};
+    console.log('[WhatsApp] Explicitly paired a different number; cleared old account group selections once.');
+  }
+  if (!previous || confirmedNewAccount) {
     settings.groupsAccountPhone = phone;
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
@@ -714,7 +718,13 @@ async function runMediaPostingCycle(){
  finally{mediaPostingBusy=false;}
 }
 
-app.get('/api/groups/saved',(_req,res)=>res.json({groups:Array.isArray(settings.groups)?settings.groups:[],postingGroups:settings.postingGroups||[],autoReplyGroups:settings.autoReplyGroups||[]}));
+app.get('/api/groups/saved',(_req,res)=>{
+  const groups=Array.isArray(settings.groups)?settings.groups:[];
+  const postingGroups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
+  const autoReplyGroups=Array.isArray(settings.autoReplyGroups)?settings.autoReplyGroups:[];
+  res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.json({groups,postingGroups,autoReplyGroups,postingGroupCount:postingGroups.length,autoReplyGroupCount:autoReplyGroups.length});
+});
 
 app.get('/api/whatsapp/groups', async (_req, res) => {
   if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
@@ -995,7 +1005,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
         console.log('[WhatsApp] New login credentials received.');
       }
       if (connection === 'open') {
-        bindGroupsToWhatsAppAccount(sock.user?.id);
+        bindGroupsToWhatsAppAccount(sock.user?.id, requestedPairingPhone);\n        requestedPairingPhone = null;
         waHealth.connectedSince=Date.now();
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
