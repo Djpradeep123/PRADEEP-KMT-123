@@ -127,6 +127,68 @@ function applySelfChatFormat(text, mode) {
   if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\n');
   return value;
 }
+const autoReplySeen = new Set();
+const autoReplyLastSent = new Map();
+function getIncomingMessageText(message) {
+  const body = message?.message || {};
+  return String(
+    body.conversation ||
+    body.extendedTextMessage?.text ||
+    body.imageMessage?.caption ||
+    body.videoMessage?.caption ||
+    body.documentMessage?.caption ||
+    body.buttonsResponseMessage?.selectedDisplayText ||
+    body.listResponseMessage?.title ||
+    ''
+  ).trim().slice(0, 3000);
+}
+async function handleAutoReplyMessage(sock, message) {
+  const key = message?.key || {};
+  if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
+  if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
+  const groupId = key.remoteJid;
+  const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
+  if (!allowedGroups.includes(groupId)) return;
+  const text = getIncomingMessageText(message);
+  if (!text || !key.id) return;
+  if (autoReplySeen.has(key.id)) return;
+  autoReplySeen.add(key.id);
+  if (autoReplySeen.size > 1500) autoReplySeen.clear();
+  const percentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 50)));
+  if (Math.random() * 100 >= percentage) return;
+  const sender = String(key.participant || 'unknown');
+  const cooldownKey = groupId + ':' + sender;
+  const now = Date.now();
+  if (now - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
+  const geminiKey = (settings.apiKeys || []).find(item =>
+    String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active'
+  );
+  if (!geminiKey) {
+    console.warn('[Auto Reply] Skipped: no ACTIVE Gemini API key is configured.');
+    return;
+  }
+  try {
+    const prompt = 'You are a helpful WhatsApp group participant. Reply naturally and briefly to the message below. Use Hindi by default, but match the language of the incoming message. Do not mention AI, do not add a watermark, do not use markdown, and do not reply with more than 2 short sentences. If the message is only a greeting, greet back. Message: ' + text;
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'Gemini reply generation failed.');
+    const reply = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').slice(0, 700);
+    if (!reply) throw new Error('Gemini returned an empty reply.');
+    await sock.sendMessage(groupId, { text: reply }, { quoted: message });
+    autoReplyLastSent.set(cooldownKey, Date.now());
+    waHealth.sendSuccess++;
+    waHealth.lastActivity = new Date().toISOString();
+    console.log('[Auto Reply] Reply sent in selected group:', groupId);
+  } catch (error) {
+    waHealth.sendErrors++;
+    console.error('[Auto Reply] Failed:', error.message);
+  }
+}
+
 async function handleSelfChatFormatCommand(sock, message) {
   const key = message?.key || {};
   if (!key.fromMe || !sock?.user?.id) return false;
@@ -754,6 +816,8 @@ async function connectWhatsAppForPairing(phoneNumber) {
       for (const message of messages || []) {
         try { await handleSelfChatFormatCommand(sock, message); }
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
+        try { await handleAutoReplyMessage(sock, message); }
+        catch (error) { console.error('[Auto Reply] Message handler failed:', error.message); }
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
@@ -877,6 +941,8 @@ async function restoreWhatsAppSession() {
       for (const message of messages || []) {
         try { await handleSelfChatFormatCommand(sock, message); }
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
+        try { await handleAutoReplyMessage(sock, message); }
+        catch (error) { console.error('[Auto Reply] Message handler failed:', error.message); }
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
