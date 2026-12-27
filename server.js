@@ -213,19 +213,27 @@ async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
-  // Never jump into a reply thread or conversation between other members.
+  // Reply only when the bot is directly addressed: a mention or a reply to the bot's own message.
   const body = message?.message || {};
   const context = body.extendedTextMessage?.contextInfo ||
     body.imageMessage?.contextInfo ||
     body.videoMessage?.contextInfo ||
     body.documentMessage?.contextInfo ||
     body.audioMessage?.contextInfo ||
-    body.stickerMessage?.contextInfo || {};
-  if (context.stanzaId || context.quotedMessage) {
-    addBotEvent('THREAD SKIPPED', 'Message is a reply to another member; no comment sent.');
+    body.stickerMessage?.contextInfo ||
+    body.buttonsResponseMessage?.contextInfo ||
+    body.templateButtonReplyMessage?.contextInfo || {};
+  const botDigits = String(sock.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  const mentioned = (Array.isArray(context.mentionedJid) ? context.mentionedJid : [])
+    .some(jid => String(jid).split('@')[0].split(':')[0].replace(/\D/g,'') === botDigits && botDigits);
+  const quotedSender = String(context.participant || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  const repliedToBot = !!(context.stanzaId || context.quotedMessage) && !!botDigits && quotedSender === botDigits;
+  const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
+  if (hasReplyContext && !repliedToBot && !mentioned) {
+    addBotEvent('THREAD SKIPPED', 'Reply belongs to another member; bot was not mentioned.');
     return;
   }
-  // Only consider standalone group posts, not replies in another member's conversation.
+  // Standalone group posts are evaluated normally; threaded replies are handled only when directed to this account.
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
