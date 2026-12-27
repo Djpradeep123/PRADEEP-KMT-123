@@ -158,6 +158,17 @@ async function loadManualLibrary() {
 }
 $('#content-photos').addEventListener('change', (e) => { $('#content-photo-count').textContent = e.target.files.length; });
 $('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#media-photo-count').textContent = photos; $('#media-video-count').textContent = videos; });
+function refreshMediaWatermarkPreview() {
+  const choice = $('#media-watermark-choice').value;
+  const globalText = $('#watermark-text').value || '';
+  const customText = $('#media-custom-watermark').value || '';
+  $('#media-custom-watermark-wrap').hidden = choice !== 'custom';
+  $('#media-watermark-preview').textContent = choice === 'none' ? 'No watermark' : (choice === 'custom' ? (customText || 'Enter custom watermark text') : (globalText || 'Global watermark is empty'));
+}
+$('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
+$('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
+$('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-choice')) refreshMediaWatermarkPreview(); });
+
 
 function countNumberedItems(value) { return (String(value || '').match(/^\s*\d+[.)](?:\s.*)?$/gm) || []).length; }
 function updateManualTextCount() { $('#manual-text-count').textContent = countNumberedItems($('#manual-text').value); }
