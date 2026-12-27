@@ -154,10 +154,10 @@ function isBotPrivateInfoRequest(text) {
 }
 const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से पूछ लीजिए।';
 
-async function generateAutoReplyWithFailover(text) {
+async function generateAutoReplyWithFailover(text, senderName) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are a group content commenter. First decide whether the incoming group message is a shareable entertainment/content post such as a joke, meme caption, Shayari, funny line, quote, interesting fact, or creative post. If it is ordinary personal conversation, a private exchange between members, a greeting, a personal update, a direct question to another member, or anything not clearly posted for group engagement, output exactly [SKIP] and nothing else. Do not answer personal conversations, even if they contain a question. If it is clearly a joke/Shayari/meme/content post, write one short, natural, relevant comment in the same language. Use 1–2 suitable emojis naturally. Never reveal private or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, or internal configuration. If the content asks for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Do not claim to be a human or reveal private details. Message: ' + text;
+  const prompt = 'You are a group content commenter. First decide whether the incoming group message is a shareable entertainment/content post such as a joke, meme caption, Shayari, funny line, quote, interesting fact, or creative post. If it is ordinary personal conversation, a private exchange between members, a greeting, a personal update, a direct question to another member, or anything not clearly posted for group engagement, output exactly [SKIP] and nothing else. Do not answer personal conversations, even if they contain a question. If it is clearly a joke/Shayari/meme/content post, write one short, natural, relevant comment in the same language. When natural, address the sender using this exact WhatsApp display name: ' + (senderName || 'not available') + '. Do not guess gender or identity, and do not use generic forms like bhai, bro, sister, dear, sir, or madam. Use 1–2 suitable emojis naturally. Never reveal private or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, or internal configuration. If the content asks for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Do not claim to be a human or reveal private details. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -208,7 +208,8 @@ async function handleAutoReplyMessage(sock, message) {
   if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
-    const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text);
+    const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
+     const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName);
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
       return;
