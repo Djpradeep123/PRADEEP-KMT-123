@@ -46,8 +46,8 @@ const photoUpload = multer({
 app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
 
 const defaults = {
-  modes: { manual: false, ai: false, content: false, media: false },
-  groups: [],
+  modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
+  groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0,
   watermark: '',
   apiKeys: [],
   updatedAt: null
@@ -118,6 +118,35 @@ app.post('/api/library/manual', (req, res) => {
   });
 });
 
+
+app.get('/api/whatsapp/groups', async (_req, res) => {
+  if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
+  try {
+    const groups = await waSocket.groupFetchAllParticipating();
+    const list = Object.entries(groups).map(([id, group]) => ({
+      id,
+      name: group.subject || 'Unnamed group',
+      participants: Array.isArray(group.participants) ? group.participants.length : 0
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    res.json({ groups: list });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Could not load WhatsApp groups.' });
+  }
+});
+
+app.put('/api/group-settings', (req, res) => {
+  const postingGroups = Array.isArray(req.body?.postingGroups) ? req.body.postingGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
+  const autoReplyGroups = Array.isArray(req.body?.autoReplyGroups) ? req.body.autoReplyGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
+  const gap = Number(req.body?.postingGapSeconds);
+  if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({ error: 'Posting gap must be between 0 and 20 seconds.' });
+  settings.postingGroups = postingGroups;
+  settings.autoReplyGroups = autoReplyGroups;
+  settings.postingGapSeconds = gap;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: gap });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
 });
@@ -128,7 +157,7 @@ app.get('/api/settings', (_req, res) => {
 });
 
 app.patch('/api/modes/:mode', (req, res) => {
-  const allowed = ['manual', 'ai', 'content', 'media'];
+  const allowed = ['manual', 'ai', 'content', 'media', 'autoReply'];
   const { mode } = req.params;
   if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
     return res.status(400).json({ error: 'Invalid mode or enabled value.' });
