@@ -27,11 +27,16 @@ const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
 const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
 const CONTENT_DIR = path.join(__dirname, 'uploads', 'content');
 const CONTENT_INDEX_FILE = path.join(DATA_DIR, 'content-library.json');
+const MANUAL_TEXT_FILE = path.join(DATA_DIR, 'manual-texts.json');
+const MANUAL_QUEUE_FILE = path.join(DATA_DIR, 'manual-queue.json');
+const MEDIA_DIR = path.join(__dirname, 'uploads', 'media');
+const MEDIA_INDEX_FILE = path.join(DATA_DIR, 'media-library.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SESSION_DIR, { recursive: true });
 fs.mkdirSync(LIBRARY_DIR, { recursive: true });
 fs.mkdirSync(CONTENT_DIR, { recursive: true });
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
 fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
 
 function readPhotoLibrary() {
@@ -44,6 +49,12 @@ let photoLibrary = readPhotoLibrary();
 function readContentLibrary() { try { return JSON.parse(fs.readFileSync(CONTENT_INDEX_FILE, 'utf8')); } catch { return []; } }
 function writeContentLibrary(items) { fs.writeFileSync(CONTENT_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 }); }
 let contentLibrary = readContentLibrary();
+const readJsonArray = file => { try { const value=JSON.parse(fs.readFileSync(file,'utf8')); return Array.isArray(value)?value:[]; } catch { return []; } };
+const writeJsonArray = (file,value) => fs.writeFileSync(file,JSON.stringify(value,null,2),{mode:0o600});
+let manualTexts = readJsonArray(MANUAL_TEXT_FILE);
+let manualQueue = readJsonArray(MANUAL_QUEUE_FILE);
+let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
+const mediaUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
 const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const photoUpload = multer({
   storage: multer.diskStorage({
@@ -326,6 +337,114 @@ async function runContentPostingCycle() {
   } finally { contentPostingBusy = false; }
 }
 
+
+app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
+app.post('/api/manual/texts', (req,res)=>{
+  const incoming=Array.isArray(req.body?.items)?req.body.items:[];
+  const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
+  let added=0,duplicates=0;
+  for(const raw of incoming){const text=String(raw||'').trim().slice(0,3000);if(!text)continue;const key=text.toLocaleLowerCase();if(seen.has(key)){duplicates++;continue;}seen.add(key);manualTexts.push({id:crypto.randomUUID(),text,addedAt:new Date().toISOString()});added++;}
+  writeJsonArray(MANUAL_TEXT_FILE,manualTexts);res.json({ok:true,added,duplicates,total:manualTexts.length});
+});
+app.delete('/api/manual/texts', (_req,res)=>{const removed=manualTexts.length;manualTexts=[];writeJsonArray(MANUAL_TEXT_FILE,manualTexts);manualQueue=[];writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);res.json({ok:true,removed,total:0});});
+app.get('/api/media/library',(_req,res)=>res.json({total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length}));
+app.post('/api/media/upload',(req,res)=>{
+  mediaUpload.array('media',100)(req,res,error=>{
+    if(error)return res.status(400).json({error:error.message||'Media upload failed.'});
+    const seen=new Set(mediaLibrary.map(x=>x.hash));let added=0,duplicates=0;
+    for(const file of req.files||[]){
+      const hash=crypto.createHash('sha256').update(file.buffer).digest('hex');
+      if(seen.has(hash)){duplicates++;continue;} seen.add(hash);
+      const ext=path.extname(file.originalname).toLowerCase().slice(0,8)|| (file.mimetype.startsWith('video/')?'.mp4':'.jpg');
+      const filename=hash+ext;fs.writeFileSync(path.join(MEDIA_DIR,filename),file.buffer);
+      mediaLibrary.push({id:crypto.randomUUID(),hash,filename,kind:file.mimetype.startsWith('video/')?'video':'image',mime:file.mimetype,status:'queued',sentGroups:[],addedAt:new Date().toISOString()});added++;
+    }
+    writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
+    res.json({ok:true,added,duplicates,total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length});
+  });
+});
+app.delete('/api/media/library',async(_req,res)=>{
+  const removed=mediaLibrary.length;
+  for(const item of mediaLibrary)await fs.promises.rm(path.join(MEDIA_DIR,path.basename(item.filename||'')),{force:true}).catch(()=>{});
+  mediaLibrary=[];writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);res.json({ok:true,removed,total:0,photos:0,videos:0});
+});
+
+
+let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false;
+async function sendQueueItemToGroups(item,payload,groups,mode){
+  item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
+  for(const groupId of groups){
+    if(item.sentGroups.includes(groupId))continue;
+    if(!settings.modes[mode]||!waStatus.connected||!waSocket)break;
+    const sent=await waSocket.sendMessage(groupId,payload);
+    if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);
+    item.sentGroups.push(groupId);
+    if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
+    else writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
+    const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
+  }
+  return groups.every(id=>item.sentGroups.includes(id));
+}
+async function runManualPostingCycle(){
+ if(manualPostingBusy||!settings.modes.manual||!waStatus.connected||!waSocket)return;
+ const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
+ if(!groups.length||!photoLibrary.length||!manualTexts.length)return;
+ manualPostingBusy=true;
+ try{
+  let job=manualQueue[0];
+  if(!job){const photo=photoLibrary[0],text=manualTexts[0];job={id:crypto.randomUUID(),photoFilename:photo.filename,photoHash:photo.hash,textId:text.id,text:text.text,sentGroups:[],status:'queued'};manualQueue.push(job);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);}
+  const file=path.join(LIBRARY_DIR,path.basename(job.photoFilename));
+  if(!fs.existsSync(file))throw new Error('Manual photo is missing; queue item retained.');
+  const formatted=settings.postFormat?applySelfChatFormat(job.text,settings.postFormat):job.text;
+  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
+  const done=await sendQueueItemToGroups(job,{image:await fs.promises.readFile(file),caption},groups,'manual');
+  if(done){
+    manualQueue=manualQueue.filter(x=>x.id!==job.id);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
+    manualTexts=manualTexts.filter(x=>x.id!==job.textId);writeJsonArray(MANUAL_TEXT_FILE,manualTexts);
+    photoLibrary=photoLibrary.filter(x=>x.hash!==job.photoHash);writePhotoLibrary(photoLibrary);
+    await fs.promises.rm(file,{force:true});
+  }
+ }catch(e){console.error('[Manual] Item retained for retry:',e.message);}
+ finally{manualPostingBusy=false;}
+}
+async function runAiPostingCycle(){
+ if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
+ const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
+ const key=settings.apiKeys.find(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
+ if(!groups.length||!photoLibrary.length||!key)return;
+ aiPostingBusy=true;
+ try{
+  const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
+  if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
+  const buffer=await fs.promises.readFile(file),mime=photo.type||'image/jpeg';
+  const language=String(settings.aiLanguage||'Hindi'),kind=String(settings.aiType||'Auto choose');
+  const prompt='Study the attached photo and create one original, natural '+language+' '+kind+' (Shayari or joke) suitable as a WhatsApp caption. Keep it concise, meaningful and specific to the image. Return only the caption. Do not add a watermark.';
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
+  const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
+  const formatted=settings.postFormat?applySelfChatFormat(raw,settings.postFormat):raw;
+  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
+  const done=await sendQueueItemToGroups({sentGroups:[]},{image:buffer,caption},groups,'ai');
+  if(done){photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
+ }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
+ finally{aiPostingBusy=false;}
+}
+async function runMediaPostingCycle(){
+ if(mediaPostingBusy||!settings.modes.media||!waStatus.connected||!waSocket)return;
+ const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
+ if(!groups.length||!mediaLibrary.length)return;
+ mediaPostingBusy=true;
+ try{
+  const item=mediaLibrary.find(x=>x.status!=='posted');if(!item)return;
+  const file=path.join(MEDIA_DIR,path.basename(item.filename));if(!fs.existsSync(file))throw new Error('Media file missing; queue item retained.');
+  const buffer=await fs.promises.readFile(file),formatted=settings.postFormat?applySelfChatFormat(settings.watermark,settings.postFormat):settings.watermark;
+  const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption:formatted}:{image:buffer,mimetype:item.mime,caption:formatted};
+  const done=await sendQueueItemToGroups(item,payload,groups,'media');
+  if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
+ }catch(e){console.error('[Media] Item retained for retry:',e.message);}
+ finally{mediaPostingBusy=false;}
+}
+
 app.get('/api/whatsapp/groups', async (_req, res) => {
   if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
   try {
@@ -462,9 +581,9 @@ function validatePostingMode(mode) {
     if (!contentLibrary.some(item => ['pending','ready','sending','error'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
     return null;
   }
-  if (mode === 'manual') return 'Manual Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
-  if (mode === 'ai') return 'AI Generation/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
-  if (mode === 'media') return 'Media Upload/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  if (mode === 'manual') { if(!photoLibrary.length)return 'Manual Photo Library खाली है।'; if(!manualTexts.length)return 'Manual Shayari/Jokes TXT खाली है।'; return null; }
+  if (mode === 'ai') { if(!photoLibrary.length)return 'Shared Photo Library खाली है।'; if(!settings.apiKeys.some(key=>String(key.provider).toLowerCase().includes('gemini')&&key.secret&&key.status==='active'))return 'AI Posting के लिए API Manager में ACTIVE Gemini key जरूरी है।'; return null; }
+  if (mode === 'media') { if(!mediaLibrary.length)return 'Media Library खाली है। पहले फोटो/वीडियो जोड़ें।'; return null; }
   return null;
 }
 app.patch('/api/modes/:mode', (req, res) => {
@@ -781,4 +900,7 @@ app.listen(PORT, '127.0.0.1', () => {
   console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
   restoreWhatsAppSession();
   setInterval(runContentPostingCycle, 3000);
+  setInterval(runManualPostingCycle, 3000);
+  setInterval(runAiPostingCycle, 3000);
+  setInterval(runMediaPostingCycle, 3000);
 });
