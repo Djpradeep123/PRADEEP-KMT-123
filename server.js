@@ -453,16 +453,18 @@ async function runMediaPostingCycle(){
  finally{mediaPostingBusy=false;}
 }
 
+app.get('/api/groups/saved',(_req,res)=>res.json({groups:Array.isArray(settings.groups)?settings.groups:[],postingGroups:settings.postingGroups||[],autoReplyGroups:settings.autoReplyGroups||[]}));
+
 app.get('/api/whatsapp/groups', async (_req, res) => {
   if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
   try {
     const groups = await waSocket.groupFetchAllParticipating();
-    const list = Object.entries(groups).map(([id, group]) => ({
-      id,
-      name: group.subject || 'Unnamed group',
-      participants: Array.isArray(group.participants) ? group.participants.length : 0
-    })).sort((a, b) => a.name.localeCompare(b.name));
-    res.json({ groups: list });
+    const list = Object.entries(groups).map(([id, group]) => ({id,name:group.subject||'Unnamed group',participants:Array.isArray(group.participants)?group.participants.length:0})).sort((a,b)=>a.name.localeCompare(b.name));
+    const merged=new Map((Array.isArray(settings.groups)?settings.groups:[]).map(group=>[group.id,group]));
+    for(const group of list)merged.set(group.id,group);
+    settings.groups=[...merged.values()].sort((a,b)=>a.name.localeCompare(b.name));
+    settings.updatedAt=new Date().toISOString();writeSettings(settings);
+    res.json({groups:settings.groups,liveCount:list.length,cachedCount:settings.groups.length});
   } catch (error) {
     res.status(500).json({ error: error.message || 'Could not load WhatsApp groups.' });
   }
