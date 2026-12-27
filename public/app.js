@@ -80,6 +80,11 @@ async function refreshWhatsApp() {
     $('#pair-status').textContent = connected ? 'CONNECTED' : 'DISCONNECTED';
     $('#pair-status').className = 'pill ' + (connected ? 'on' : 'off');
     $('#wa-detail').textContent = connected ? 'Connected number: ' + (data.phone || 'linked device') : (data.lastError || 'Pair a number to connect WhatsApp.');
+    $('#wa-profile-name').textContent = connected ? (data.name || 'WhatsApp account') : 'WhatsApp not connected';
+    $('#wa-profile-number').textContent = connected ? '+' + (data.phone || '') : 'Connect your WhatsApp to show account details here.';
+    $('#wa-profile-state').textContent = connected ? '● CONNECTED' : '● DISCONNECTED';
+    $('#wa-profile-state').classList.toggle('connected', connected);
+    $('#wa-profile-icon').textContent = connected ? '✓' : '◉';
   } catch {}
 }
 $('#request-code').addEventListener('click', async () => {
