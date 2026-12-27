@@ -666,6 +666,15 @@ app.get('/api/whatsapp/groups', async (_req, res) => {
   }
 });
 
+app.put('/api/posting-gap', (req,res) => {
+  const gap = Number(req.body?.postingGapSeconds);
+  if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({error:'Posting gap must be between 0 and 20 seconds.'});
+  settings.postingGapSeconds = gap;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({ok:true,postingGapSeconds:settings.postingGapSeconds});
+});
+
 app.put('/api/group-settings', (req, res) => {
   const postingGroups = Array.isArray(req.body?.postingGroups) ? req.body.postingGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
   const autoReplyGroups = Array.isArray(req.body?.autoReplyGroups) ? req.body.autoReplyGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
