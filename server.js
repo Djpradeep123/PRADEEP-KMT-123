@@ -214,7 +214,8 @@ async function runContentPostingCycle() {
   if (contentPostingBusy || !settings.modes.content || !waStatus.connected || !waSocket) return;
   const groups = Array.isArray(settings.postingGroups) ? settings.postingGroups : [];
   if (!groups.length) return;
-  const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status));
+  const now = Date.now();
+  const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
   if (!item) return;
   contentPostingBusy = true;
   try {
@@ -249,18 +250,21 @@ async function runContentPostingCycle() {
       if (gap) await sleep(gap * 1000);
     }
     if (groups.every(id => item.sentGroups.includes(id))) {
-      item.status = 'posted';
-      item.postedAt = new Date().toISOString();
-      console.log('[Content] Photo posted to all selected groups.');
+      const completedName = item.filename;
+      contentLibrary = contentLibrary.filter(entry => entry.id !== item.id);
+      writeContentLibrary(contentLibrary);
+      try { await fs.promises.rm(path.join(CONTENT_DIR, completedName), { force: true }); } catch {}
+      console.log('[Content] Photo delivered to every selected group and removed from the queue.');
     } else {
       item.status = 'ready';
+      writeContentLibrary(contentLibrary);
     }
-    writeContentLibrary(contentLibrary);
   } catch (error) {
     item.status = 'error';
     item.error = String(error.message || 'Content posting failed').slice(0, 300);
+    item.nextRetryAt = new Date(Date.now() + 30000).toISOString();
     writeContentLibrary(contentLibrary);
-    console.error('[Content] Posting failed:', item.error);
+    console.error('[Content] Posting failed; item retained for retry:', item.error);
   } finally { contentPostingBusy = false; }
 }
 
