@@ -108,7 +108,7 @@ async function loadManualLibrary() {
 $('#content-photos').addEventListener('change', (e) => { $('#count-content').textContent = e.target.files.length + ' photos selected in this session'; });
 $('#media-files').addEventListener('change', (e) => { const files = [...e.target.files]; const photos = files.filter(f => f.type.startsWith('image/')).length; const videos = files.filter(f => f.type.startsWith('video/')).length; $('#media-info').textContent = files.length + ' media file(s) selected.'; $('#count-media').textContent = photos + ' photos · ' + videos + ' videos selected in this session'; });
 
-function countNumberedItems(value) { return (String(value || '').match(/^\\s*\\d+[.)]\\s*$/gm) || []).length; }
+function countNumberedItems(value) { return (String(value || '').match(/^\s*\d+[.)](?:\s.*)?$/gm) || []).length; }
 function updateManualTextCount() { const count = countNumberedItems($('#manual-text').value); const photoCount = $('#library-total').textContent || '0'; $('#count-manual').textContent = photoCount + ' photos in library · ' + count + ' text items'; }
 $('#manual-text').addEventListener('input', updateManualTextCount);
 $('#save-manual-text').addEventListener('click', () => {
