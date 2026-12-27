@@ -192,7 +192,7 @@ app.post('/api/content/ocr', async (_req, res) => {
       const buffer = fs.readFileSync(filePath);
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent or add text. If no readable text, return exactly [NO_TEXT]. Return only transcription.';
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
       });
@@ -225,7 +225,7 @@ async function runContentPostingCycle() {
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent or add text. If no readable text, return exactly [NO_TEXT]. Return only transcription.';
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
       });
@@ -347,7 +347,7 @@ app.get('/api/settings', (_req, res) => {
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
   if (name.includes('gemini')) {
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(secret), {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(secret), {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
     });
