@@ -17,5 +17,9 @@
     "express": "^4.21.2",
     "pino": "^9.6.0",
     "multer": "^2.0.2"
+  },
+  "allowScripts": {
+    "@whiskeysockets/baileys@7.3.1": true,
+    "protobufjs@7.6.6": true
   }
 }
