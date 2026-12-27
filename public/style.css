@@ -191,3 +191,8 @@ body.modal-open{overflow:hidden}
 .pair-code-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
 .pair-code-wrap .pair-code{flex:1;min-width:190px;margin-top:0;user-select:all}
 .pair-copy-button{white-space:nowrap;min-height:54px}
+
+/* Counts-only library view: never render uploaded content previews. */
+#photo-library-grid{display:none!important}
+#manual-text{display:none!important}
+#page-content textarea{display:none!important}
