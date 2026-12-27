@@ -216,15 +216,16 @@ function applyAiEmojiCadence(value) {
     let wordCount = 0;
     let pairWords = [];
     let emojiIndex = lineIndex;
-    return parts.map(part => {
+    return parts.map((part, partIndex) => {
       if (!part || /^\\s+$/u.test(part) || !/[\\p{L}\\p{N}]/u.test(part)) return part;
       wordCount++;
       pairWords.push(part);
       if (wordCount % 2 !== 0) return part;
       const pairText = pairWords.join(' ');
       pairWords = [];
-      // Do not add a second emoji if the model already placed one here.
-      if (/\\p{Extended_Pictographic}/u.test(part)) return part;
+      // Preserve an emoji the model already placed immediately after this pair.
+      const nextVisible = parts.slice(partIndex + 1).find(value => value && !/^\\s+$/u.test(value));
+      if (/\\p{Extended_Pictographic}/u.test(part) || (nextVisible && /\\p{Extended_Pictographic}/u.test(nextVisible))) return part;
       return part + ' ' + emojiFor(pairText, emojiIndex++);
     }).join('');
   }).join('\n');
