@@ -30,6 +30,12 @@
 
       <section class="page active" id="page-overview">
         <div class="welcome wa-profile"><div class="wa-avatar-wrap"><img id="wa-profile-pic" alt="WhatsApp profile picture" hidden><div class="wa-avatar-fallback" id="wa-profile-fallback">WA</div></div><div class="wa-profile-info"><p class="eyebrow">WHATSAPP ACCOUNT PROFILE</p><h2 id="wa-profile-name">Not connected</h2><p class="wa-number-line" id="wa-profile-number">Connect WhatsApp to view account details.</p><div class="wa-profile-meta"><span id="wa-profile-state" class="wa-account-state">● DISCONNECTED</span><span id="wa-profile-type">Personal / Business</span></div></div><div class="wa-profile-badge">✓</div></div>
+        <div class="panel api-health-home">
+          <div class="panel-title"><div><p class="eyebrow">LIVE PROVIDER MONITOR</p><h3>API Manager</h3></div><span class="pill off" id="home-api-state">NOT CONFIGURED</span></div>
+          <div class="group-count-pair"><div><strong class="tool-number" id="home-api-active">0</strong><span>ACTIVE API KEYS</span></div><div><strong class="tool-number" id="home-api-problem">0</strong><span>NEEDS ATTENTION</span></div></div>
+          <p class="muted small" id="home-api-note">No API keys registered yet.</p>
+          <button class="secondary-button" data-open="apis">Manage API Keys →</button>
+        </div>
         <div class="mode-grid">
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">▤</span><span class="pill off" id="status-manual">STOPPED</span></div><h3>Manual</h3><div class="mode-metrics"><div class="metric"><strong id="manual-photo-count">0</strong><span>PHOTOS</span></div><div class="metric"><strong id="manual-text-count">0</strong><span>SHAYARI / JOKES</span></div></div><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="manual"><i class="switch"></i></label><button class="text-button" data-open="manual">Open Manual →</button></article>
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">✦</span><span class="pill off" id="status-ai">STOPPED</span></div><h3>AI</h3><div class="mode-metrics single"><div class="metric"><strong id="ai-photo-count">0</strong><span>SHARED PHOTOS</span></div></div><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="ai"><i class="switch"></i></label><button class="text-button" data-open="ai">Open AI →</button></article>
@@ -38,12 +44,6 @@
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">↩</span><span class="pill off" id="status-autoReply">STOPPED</span></div><h3>Auto Reply</h3><div class="mode-metrics single"><div class="metric"><strong id="auto-reply-group-count">0</strong><span>ALLOWED GROUPS</span></div></div><label class="switch-row"><span>Auto Reply</span><input type="checkbox" data-mode="autoReply"><i class="switch"></i></label><button class="text-button" data-open="auto-reply-groups">Manage Reply Groups →</button></article>
         </div>
 
-        <div class="panel api-health-home">
-          <div class="panel-title"><div><p class="eyebrow">LIVE PROVIDER MONITOR</p><h3>API Health</h3></div><span class="pill off" id="home-api-state">NOT CONFIGURED</span></div>
-          <div class="group-count-pair"><div><strong class="tool-number" id="home-api-active">0</strong><span>ACTIVE</span></div><div><strong class="tool-number" id="home-api-problem">0</strong><span>NEEDS ATTENTION</span></div></div>
-          <p class="muted small" id="home-api-note">API keys and live provider checks are not configured yet.</p>
-          <button class="secondary-button" data-open="apis">Open API Manager →</button>
-        </div>
         <div class="home-tools-grid">
           <span id="home-posting-groups" hidden>0</span><span id="home-reply-groups" hidden>0</span>
           <article class="home-tool-card gap-home-card"><div class="home-tool-top"><span class="mode-icon">◷</span><span class="tool-kicker">GLOBAL POSTING CONTROL</span></div><h3>Posting Gap</h3><strong class="tool-number" id="home-gap-value">0 sec</strong><p>Delay between posting actions. Set from 0 to 20 seconds.</p><input id="home-posting-gap" type="range" min="0" max="20" step="1" value="0"><div class="gap-scale"><span>0 sec</span><span>20 sec</span></div><button class="secondary-button" data-open="posting-gap">Manage Gap →</button><p class="small muted" id="home-gap-note"></p></article>
