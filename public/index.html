@@ -36,12 +36,14 @@
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">▧</span><span class="pill off" id="status-content">STOPPED</span></div><h3>Content</h3><div class="mode-metrics single"><div class="metric"><strong id="content-photo-count">0</strong><span>PHOTOS SELECTED</span></div></div><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="content"><i class="switch"></i></label><button class="text-button" data-open="content">Open Content →</button></article>
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">▣</span><span class="pill off" id="status-media">STOPPED</span></div><h3>Media</h3><div class="mode-metrics"><div class="metric"><strong id="media-photo-count">0</strong><span>PHOTOS</span></div><div class="metric"><strong id="media-video-count">0</strong><span>VIDEOS</span></div></div><label class="switch-row"><span>Posting</span><input type="checkbox" data-mode="media"><i class="switch"></i></label><button class="text-button" data-open="media">Open Media →</button></article>
           <article class="mode-card"><div class="mode-head"><span class="mode-icon">↩</span><span class="pill off" id="status-autoReply">STOPPED</span></div><h3>Auto Reply</h3><div class="mode-metrics single"><div class="metric"><strong id="auto-reply-group-count">0</strong><span>ALLOWED GROUPS</span></div></div><label class="switch-row"><span>Auto Reply</span><input type="checkbox" data-mode="autoReply"><i class="switch"></i></label><button class="text-button" data-open="auto-reply-groups">Manage Reply Groups →</button></article>
-        <div class="panel api-health-home">
-          <div class="panel-title"><div><p class="eyebrow">LIVE PROVIDER MONITOR</p><h3>API Manager</h3></div><span class="pill off" id="home-api-state">NOT CONFIGURED</span></div>
-          <div class="group-count-pair"><div><strong class="tool-number" id="home-api-active">0</strong><span>ACTIVE API KEYS</span></div><div><strong class="tool-number" id="home-api-problem">0</strong><span>NEEDS ATTENTION</span></div></div>
-          <p class="muted small" id="home-api-note">No API keys registered yet.</p>
-          <button class="secondary-button" data-open="apis">Manage API Keys →</button>
-        </div>
+        <article class="mode-card api-manager-card" data-open="apis" role="button" tabindex="0" aria-label="Open API Manager">
+          <div class="mode-head"><span class="mode-icon">⌘</span></div>
+          <h3>API Manager</h3>
+          <div class="mode-metrics">
+            <div class="metric"><strong id="home-api-active">0</strong></div>
+            <div class="metric"><strong id="home-api-problem">0</strong></div>
+          </div>
+        </article>
         </div>
 
         <div class="home-tools-grid">
