@@ -46,3 +46,34 @@
 .wa-account-state.connected{color:var(--green)}
 .wa-profile-badge{width:34px;height:34px;border-radius:50%;background:#143e34;color:var(--green);display:grid;place-items:center;font-weight:900}
 @media(max-width:600px){.wa-profile{grid-template-columns:58px minmax(0,1fr) auto;gap:11px;padding:13px 14px;min-height:104px}.wa-avatar-wrap{width:58px;height:58px}.wa-profile-info h2{font-size:17px}.wa-number-line{font-size:13px}.wa-profile-meta{gap:7px;margin-top:6px}.wa-profile-meta span:last-child{font-size:9px}.wa-profile-badge{width:27px;height:27px}}
+
+/* Refined mobile brand header and navigation */
+.brand{position:relative;display:flex;align-items:center;gap:12px;margin-bottom:13px;padding:2px 1px 13px;border-bottom:1px solid rgba(148,166,184,.13)}
+.brand-mark{width:46px;height:46px;flex:0 0 46px;border-radius:15px;box-shadow:0 5px 18px rgba(20,180,130,.16);font-size:16px}
+.brand-copy{min-width:0}
+.brand strong{font-size:15px;letter-spacing:.12em;white-space:nowrap}
+.brand small{font-size:9px;letter-spacing:.16em;margin-top:3px}
+.brand-live{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid rgba(57,214,160,.22);border-radius:30px;background:rgba(57,214,160,.07);font-size:8px;letter-spacing:.1em;color:var(--green);white-space:nowrap}
+.brand-live i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+nav{gap:6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:2px 0 5px; -webkit-overflow-scrolling:touch}
+nav::-webkit-scrollbar{display:none}
+.nav-item{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:41px;padding:9px 13px;border:1px solid transparent;border-radius:12px;font-size:12px;font-weight:650;letter-spacing:.01em;transition:background .18s,border-color .18s,color .18s}
+.nav-item.active{background:linear-gradient(135deg,#17483b,#12372f);border-color:rgba(57,214,160,.22);color:#56e2b2;box-shadow:inset 0 1px rgba(255,255,255,.04)}
+.nav-item:active{transform:scale(.98)}
+@media(max-width:600px){
+ .sidebar{padding:12px 14px 10px}
+ .brand{margin-bottom:10px;padding-bottom:10px;gap:10px}
+ .brand-mark{width:42px;height:42px;flex-basis:42px;border-radius:13px}
+ .brand strong{font-size:14px}
+ .brand small{font-size:8px}
+ .brand-live{font-size:7px;padding:5px 7px}
+ nav{margin-right:-14px;padding-right:14px;gap:5px}
+ .nav-item{min-height:38px;padding:8px 11px;font-size:11px}
+ .main{padding-top:16px}
+}
+@media(min-width:850px){
+ .brand{padding-bottom:22px;margin-bottom:18px}
+ .brand-live{display:none}
+ nav{gap:7px}
+ .nav-item{justify-content:flex-start;min-height:43px;font-size:13px}
+}
