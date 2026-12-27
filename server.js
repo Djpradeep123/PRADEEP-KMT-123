@@ -98,6 +98,24 @@ function writeSettings(next) {
 
 let settings = readSettings();
 settings.modeStopReasons = settings.modeStopReasons || {};
+function bindGroupsToWhatsAppAccount(rawJid) {
+  const phone = String(rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  if (!phone) return;
+  const previous = String(settings.groupsAccountPhone || '');
+  if (previous !== phone) {
+    if (previous || (Array.isArray(settings.groups) && settings.groups.length)) {
+      settings.groups = [];
+      settings.postingGroups = [];
+      settings.autoReplyGroups = [];
+      settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, autoReply:false};
+      settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'WhatsApp account changed. Select groups again.', ai:'WhatsApp account changed. Select groups again.', content:'WhatsApp account changed. Select groups again.', media:'WhatsApp account changed. Select groups again.', fun:'WhatsApp account changed. Select groups again.', autoReply:'WhatsApp account changed. Select groups again.'};
+      console.log('[WhatsApp] Account changed; cleared cached groups and group selections.');
+    }
+    settings.groupsAccountPhone = phone;
+    settings.updatedAt = new Date().toISOString();
+    writeSettings(settings);
+  }
+}
 function stopPostingMode(mode, reason) { if (!settings.modes[mode]) return; settings.modes[mode]=false; settings.modeStopReasons[mode]=String(reason||'Required content exhausted.').slice(0,240); settings.updatedAt=new Date().toISOString(); writeSettings(settings); console.log('[Posting] '+mode+' switched OFF: '+settings.modeStopReasons[mode]); }
 
 const FORMAT_LABELS = {
@@ -656,9 +674,10 @@ app.get('/api/whatsapp/groups', async (_req, res) => {
   try {
     const groups = await waSocket.groupFetchAllParticipating();
     const list = Object.entries(groups).map(([id, group]) => ({id,name:group.subject||'Unnamed group',participants:Array.isArray(group.participants)?group.participants.length:0})).sort((a,b)=>a.name.localeCompare(b.name));
-    const merged=new Map((Array.isArray(settings.groups)?settings.groups:[]).map(group=>[group.id,group]));
-    for(const group of list)merged.set(group.id,group);
-    settings.groups=[...merged.values()].sort((a,b)=>a.name.localeCompare(b.name));
+    const liveIds = new Set(list.map(group=>group.id));
+    settings.groups = list;
+    settings.postingGroups = (settings.postingGroups||[]).filter(id=>liveIds.has(id));
+    settings.autoReplyGroups = (settings.autoReplyGroups||[]).filter(id=>liveIds.has(id));
     settings.updatedAt=new Date().toISOString();writeSettings(settings);
     res.json({groups:settings.groups,liveCount:list.length,cachedCount:settings.groups.length});
   } catch (error) {
@@ -901,6 +920,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
         console.log('[WhatsApp] New login credentials received.');
       }
       if (connection === 'open') {
+        bindGroupsToWhatsAppAccount(sock.user?.id);
         waHealth.connectedSince=Date.now();
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
@@ -1023,6 +1043,7 @@ async function restoreWhatsAppSession() {
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
       if (connection === 'open') {
+        bindGroupsToWhatsAppAccount(sock.user?.id);
         waHealth.connectedSince=Date.now();
         restoreAttempt = 0;
         let profilePic = null;
