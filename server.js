@@ -578,7 +578,8 @@ async function runContentPostingCycle() {
     writeContentLibrary(contentLibrary);
     const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
     const selectedFormat = String(settings.postFormat || '').toUpperCase();
-    const emojiCaption = applyAiEmojiCadence(item.caption);\n    const formattedCaption = selectedFormat ? applySelfChatFormat(emojiCaption, selectedFormat) : emojiCaption;
+    const emojiCaption = applyAiEmojiCadence(item.caption);
+    const formattedCaption = selectedFormat ? applySelfChatFormat(emojiCaption, selectedFormat) : emojiCaption;
     const caption = [formattedCaption, settings.watermark].filter(Boolean).join('\n\n');
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
