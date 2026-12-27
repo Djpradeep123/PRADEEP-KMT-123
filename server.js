@@ -31,12 +31,16 @@ const MANUAL_TEXT_FILE = path.join(DATA_DIR, 'manual-texts.json');
 const MANUAL_QUEUE_FILE = path.join(DATA_DIR, 'manual-queue.json');
 const MEDIA_DIR = path.join(__dirname, 'uploads', 'media');
 const MEDIA_INDEX_FILE = path.join(DATA_DIR, 'media-library.json');
+const FUN_DIR = path.join(__dirname, 'uploads', 'fun');
+const FUN_PHOTO_FILE = path.join(DATA_DIR, 'fun-photo.json');
+const FUN_TEXT_FILE = path.join(DATA_DIR, 'fun-texts.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SESSION_DIR, { recursive: true });
 fs.mkdirSync(LIBRARY_DIR, { recursive: true });
 fs.mkdirSync(CONTENT_DIR, { recursive: true });
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
+fs.mkdirSync(FUN_DIR, { recursive: true });
 fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
 
 function readPhotoLibrary() {
@@ -54,6 +58,10 @@ const writeJsonArray = (file,value) => fs.writeFileSync(file,JSON.stringify(valu
 let manualTexts = readJsonArray(MANUAL_TEXT_FILE);
 let manualQueue = readJsonArray(MANUAL_QUEUE_FILE);
 let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
+let funTexts = readJsonArray(FUN_TEXT_FILE);
+let funPhoto = (() => { try { return JSON.parse(fs.readFileSync(FUN_PHOTO_FILE,'utf8')); } catch { return null; } })();
+const writeFunPhoto = value => fs.writeFileSync(FUN_PHOTO_FILE,JSON.stringify(value,null,2),{mode:0o600});
+const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun photo supports JPG, PNG, WEBP and GIF.'))});
 const mediaUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
 const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const photoUpload = multer({
@@ -67,8 +75,8 @@ const photoUpload = multer({
 app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
 
 const defaults = {
-  modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
-  groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
+  modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
+  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
@@ -211,6 +219,41 @@ app.post('/api/library/manual', (req, res) => {
   });
 });
 
+
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:funTexts.filter(x=>x.status==='posted').length,group:settings.funGroup||''}));
+app.post('/api/fun/photo',(req,res)=>{
+  funPhotoUpload.single('photo')(req,res,async error=>{
+    if(error)return res.status(400).json({error:error.message||'Photo upload failed.'});
+    if(!req.file)return res.status(400).json({error:'Choose one photo first.'});
+    try{
+      const ext=({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif' })[req.file.mimetype]||'.jpg';
+      const filename='fun-'+crypto.randomUUID()+ext;
+      await fs.promises.writeFile(path.join(FUN_DIR,filename),req.file.buffer);
+      if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true});
+      funPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,addedAt:new Date().toISOString()};
+      writeFunPhoto(funPhoto);
+      res.json({ok:true,photo:{name:funPhoto.name}});
+    }catch(e){res.status(500).json({error:e.message||'Could not save Fun photo.'});}
+  });
+});
+app.delete('/api/fun/photo',async(_req,res)=>{
+  if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
+  funPhoto=null;writeFunPhoto(null);res.json({ok:true});
+});
+app.post('/api/fun/texts',(req,res)=>{
+  const incoming=Array.isArray(req.body?.items)?req.body.items:[];
+  const clean=incoming.map(x=>String(x||'').trim()).filter(Boolean).slice(0,5000);
+  const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g,' ').trim()));
+  let added=0,duplicates=0;
+  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,status:'pending',addedAt:new Date().toISOString()});added++;}
+  writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
+});
+app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
+app.put('/api/fun/settings',(req,res)=>{
+  const group=String(req.body?.group||'').trim();
+  if(group&&!Array.isArray(settings.groups)||group&&!settings.groups.some(x=>x.id===group))return res.status(400).json({error:'Choose a group from the loaded WhatsApp groups.'});
+  settings.funGroup=group;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.json({ok:true,group});
+});
 
 app.get('/api/content/library', (_req, res) => {
   res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status, sentGroups }) => ({ id, caption, status, sentGroups })) });
@@ -371,7 +414,7 @@ app.delete('/api/media/library',async(_req,res)=>{
 });
 
 
-let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false;
+let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false,funPostingBusy=false;
 const AI_QUEUE_FILE=path.join(DATA_DIR,'ai-queue.json');
 let aiQueue=readJsonArray(AI_QUEUE_FILE);
 async function sendQueueItemToGroups(item,payload,groups,mode){
@@ -436,6 +479,24 @@ async function runAiPostingCycle(){
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
  }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
  finally{aiPostingBusy=false;}
+}
+async function runFunPostingCycle(){
+ if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
+ const group=String(settings.funGroup||'');
+ const item=funTexts.find(x=>x.status!=='posted');
+ if(!group||!item||!funPhoto?.filename)return;
+ funPostingBusy=true;
+ try{
+  const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
+  if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
+  const formatted=settings.postFormat?applySelfChatFormat(item.text,settings.postFormat):item.text;
+  const caption=[formatted,settings.watermark].filter(Boolean).join('\\n\\n');
+  const sent=await waSocket.sendMessage(group,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption});
+  if(!sent?.key?.id)throw new Error('WhatsApp did not confirm the Fun post.');
+  item.status='posted';item.postedAt=new Date().toISOString();writeJsonArray(FUN_TEXT_FILE,funTexts);
+  const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
+ }catch(e){console.error('[Fun] Post retained for retry:',e.message);}
+ finally{funPostingBusy=false;}
 }
 async function runMediaPostingCycle(){
  if(mediaPostingBusy||!settings.modes.media||!waStatus.connected||!waSocket)return;
@@ -597,10 +658,17 @@ function validatePostingMode(mode) {
   return null;
 }
 app.patch('/api/modes/:mode', (req, res) => {
-  const allowed = ['manual', 'ai', 'content', 'media', 'autoReply'];
+  const allowed = ['manual', 'ai', 'content', 'media', 'fun', 'autoReply'];
   const { mode } = req.params;
   if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
     return res.status(400).json({ error: 'Invalid mode or enabled value.' });
+  }
+  if(req.body.enabled&&mode==='fun'){
+    if(!waStatus.connected||!waSocket)return res.status(409).json({ok:false,error:'WhatsApp कनेक्ट नहीं है।'});
+    if(!funPhoto?.filename)return res.status(409).json({ok:false,error:'Fun में पहले एक फोटो अपलोड करें।'});
+    if(!funTexts.some(x=>x.status!=='posted'))return res.status(409).json({ok:false,error:'Fun में पोस्ट करने के लिए Shayari/Jokes जोड़ें।'});
+    if(!settings.funGroup)return res.status(409).json({ok:false,error:'Fun के लिए एक WhatsApp Group चुनकर सेव करें।'});
+    if(!String(settings.watermark||'').trim())return res.status(409).json({ok:false,error:'Global Watermark खाली है। पहले Watermark सेव करें।'});
   }
   if (req.body.enabled && ['manual','ai','content','media'].includes(mode)) {
     const reason = validatePostingMode(mode);
@@ -912,5 +980,5 @@ app.listen(PORT, '127.0.0.1', () => {
   setInterval(runContentPostingCycle, 3000);
   setInterval(runManualPostingCycle, 3000);
   setInterval(runAiPostingCycle, 3000);
-  setInterval(runMediaPostingCycle, 3000);
+  setInterval(runMediaPostingCycle, 3000);\n  setInterval(runFunPostingCycle, 3000);
 });
