@@ -217,3 +217,25 @@ body.modal-open{overflow:hidden}
   white-space:pre-wrap;overflow-wrap:anywhere;
 }
 .watermark-editor .primary-button{margin-top:14px}
+
+/* Keep all four API Manager counters inside the dashboard card */
+.api-manager-card{min-width:0;overflow:hidden}
+.api-mini-metrics{
+  display:grid!important;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  align-items:center;gap:5px!important;
+  width:100%;min-width:0;box-sizing:border-box;
+  padding:9px 8px!important;
+}
+.api-mini-metrics .metric{min-width:0;max-width:100%;overflow:hidden}
+.api-mini-metrics .metric strong{
+  display:block;width:100%;min-width:0;
+  font-size:clamp(16px,4.8vw,23px)!important;
+  line-height:1.05;letter-spacing:-.055em;
+  white-space:nowrap;font-variant-numeric:tabular-nums;
+  text-align:center;
+}
+@media(max-width:600px){
+ .api-mini-metrics{gap:3px!important;padding:8px 5px!important}
+ .api-mini-metrics .metric strong{font-size:clamp(14px,4.2vw,19px)!important}
+}
