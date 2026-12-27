@@ -60,7 +60,48 @@ $('#shayari-file').addEventListener('change', async (event) => {
   $('#txt-info').textContent = file.name + ' selected · ' + Math.round(file.size / 1024) + ' KB';
   $('#manual-text').value = await file.text();
 });
-$('#manual-photos').addEventListener('change', (e) => $('#manual-photo-info').textContent = e.target.files.length + ' photo(s) selected.');
+async function uploadManualPhotos(fileList) {
+  const files = [...fileList].filter((file) => file.type.startsWith('image/'));
+  if (!files.length) return;
+  const info = $('#manual-photo-info');
+  info.textContent = 'Uploading ' + files.length + ' photo(s)…';
+  const form = new FormData();
+  files.forEach((file) => form.append('photos', file, file.name));
+  try {
+    const response = await fetch('/api/library/manual', { method: 'POST', body: form });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Upload failed');
+    const bits = [];
+    if (result.added.length) bits.push(result.added.length + ' added');
+    if (result.duplicates.length) bits.push(result.duplicates.length + ' duplicate(s) skipped');
+    if (result.rejected.length) bits.push(result.rejected.length + ' rejected');
+    info.textContent = bits.join(' · ') + '. Total library: ' + result.total;
+    await loadManualLibrary();
+  } catch (error) { info.textContent = error.message; }
+}
+$('#manual-photos').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
+$('#manual-folder').addEventListener('change', async (e) => { await uploadManualPhotos(e.target.files); e.target.value = ''; });
+async function loadManualLibrary() {
+  try {
+    const response = await fetch('/api/library/manual');
+    const data = await response.json();
+    $('#library-total').textContent = data.total || 0;
+    const grid = $('#photo-library-grid');
+    grid.replaceChildren();
+    for (const item of data.items || []) {
+      const card = document.createElement('div');
+      card.className = 'library-photo';
+      const img = document.createElement('img');
+      img.src = item.url;
+      img.alt = item.name || 'Library photo';
+      const caption = document.createElement('span');
+      caption.textContent = item.name || 'Photo';
+      card.append(img, caption);
+      grid.append(card);
+    }
+    if (!data.total) $('#manual-photo-info').textContent = 'Your shared photo library is empty.';
+  } catch {}
+}
 $('#content-photos').addEventListener('change', (e) => $('#content-photos').parentElement.insertAdjacentHTML('afterend', '<p class="small muted">' + e.target.files.length + ' content photo(s) selected.</p>'));
 $('#media-files').addEventListener('change', (e) => $('#media-info').textContent = e.target.files.length + ' media file(s) selected.');
 
@@ -116,5 +157,6 @@ $('#add-api').addEventListener('click', () => {
 });
 
 loadSettings();
+loadManualLibrary();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
