@@ -278,6 +278,7 @@ $('#ai-type').addEventListener('change',saveAiSettings);$('#ai-language').addEve
 async function saveAiSettings(){try{const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language:$('#ai-language').value})});if(!r.ok)throw new Error('Could not save AI settings');}catch(e){showToast(e.message,'error');}}
 $('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
 $('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
+$('#clear-media-watermark').addEventListener('click', () => { $('#media-custom-watermark').value = ''; refreshMediaWatermarkPreview(); $('#media-custom-watermark').focus(); });
 $('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-choice')) refreshMediaWatermarkPreview(); });
 
 
