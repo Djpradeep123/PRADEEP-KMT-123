@@ -195,6 +195,7 @@ async function uploadManualPhotos(fileList) {
     info.textContent = result.added.length + ' new photos added · ' + result.duplicates.length + ' duplicates skipped · ' + result.total + ' total';
     await loadManualLibrary();
 loadMediaCount();
+restoreSavedGroups();
 loadContentCount();
   } catch (error) { info.textContent = error.message; }
 }
@@ -277,15 +278,28 @@ function renderOneGroupList(target, selected) {
     label.append(input,name,count); root.append(label);
   }
 }
+function renderSavedGroups(){
+ const saved=window.savedGroupSettings||{postingGroups:[],autoReplyGroups:[]};
+ if(!Array.isArray(window.cachedGroups)||!window.cachedGroups.length)return;
+ renderOneGroupList('posting-group-list',saved.postingGroups);
+ renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
+ $('#posting-groups-note').textContent=saved.postingGroups.length+' selected groups restored · Load Groups only for new groups.';
+ $('#reply-groups-note').textContent=saved.autoReplyGroups.length+' selected groups restored · Load Groups only for new groups.';
+}
+async function restoreSavedGroups(){
+ try{const r=await fetch('/api/groups/saved',{cache:'no-store'});const d=await r.json();window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;window.savedGroupSettings={postingGroups:d.postingGroups||[],autoReplyGroups:d.autoReplyGroups||[]};renderSavedGroups();}catch{}
+}
 async function loadGroupsFor(target, noteId) {
-  $('#' + noteId).textContent = 'Loading groups from WhatsApp…';
+  $('#' + noteId).textContent = 'Checking WhatsApp for new groups…';
   try {
     const r = await fetch('/api/whatsapp/groups'); const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Could not load groups');
     availableGroups = data.groups || [];
+    window.cachedGroups=availableGroups;
     const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
-    renderOneGroupList(target, target === 'posting-group-list' ? saved.postingGroups : saved.autoReplyGroups);
-    $('#' + noteId).textContent = availableGroups.length + ' groups loaded.';
+    renderOneGroupList('posting-group-list',saved.postingGroups);
+    renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
+    $('#' + noteId).textContent = (data.liveCount??availableGroups.length)+' live groups checked · '+availableGroups.length+' saved/available groups.';
   } catch(e) { $('#' + noteId).textContent = e.message; }
 }
 $('#auto-reply-percentage').addEventListener('input', e => { $('#auto-reply-percentage-value').textContent = e.target.value + '%'; });
