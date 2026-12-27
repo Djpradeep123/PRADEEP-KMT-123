@@ -166,8 +166,9 @@ app.delete('/api/content/library', (_req, res) => {
 app.post('/api/content/upload', (req, res) => {
   contentUpload.array('photos', 100)(req, res, async (error) => {
     if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'OCR चालू करने के लिए .env में GEMINI_API_KEY सेट करें।' });
+    const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret);
+    const apiKey = geminiKey?.secret;
+    if (!apiKey) return res.status(503).json({ error: 'API Manager में Google Gemini की API key पहले Add करें।' });
     const added = [], duplicates = [], failed = [];
     for (const file of (req.files || [])) {
       const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
@@ -269,6 +270,25 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/settings', (_req, res) => {
   const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, status: item.status || 'not-verified' })) };
   res.json(safe);
+});
+
+app.post('/api/keys', (req, res) => {
+  const provider = String(req.body?.provider || '').trim().slice(0, 40);
+  const label = String(req.body?.label || '').trim().slice(0, 60);
+  const secret = String(req.body?.secret || '').trim();
+  if (!provider || !label || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider, label और valid API key जरूरी हैं।' });
+  const duplicate = settings.apiKeys.some(item => item.secret === secret);
+  if (duplicate) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
+  const item = { id: crypto.randomUUID(), provider, label, secret, status: 'added', createdAt: new Date().toISOString() };
+  settings.apiKeys.push(item); settings.updatedAt = new Date().toISOString(); writeSettings(settings);
+  res.json({ ok: true, key: { id: item.id, provider: item.provider, label: item.label, status: item.status } });
+});
+app.delete('/api/keys/:id', (req, res) => {
+  const before = settings.apiKeys.length;
+  settings.apiKeys = settings.apiKeys.filter(item => item.id !== req.params.id);
+  if (settings.apiKeys.length === before) return res.status(404).json({ error: 'API key नहीं मिली।' });
+  settings.updatedAt = new Date().toISOString(); writeSettings(settings);
+  res.json({ ok: true });
 });
 
 app.patch('/api/modes/:mode', (req, res) => {
