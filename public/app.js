@@ -477,5 +477,6 @@ $('#add-api').addEventListener('click', async () => {
 loadSettings();
 renderApiKeys();
 loadManualLibrary();
+loadContentCount();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
