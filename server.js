@@ -231,14 +231,11 @@ async function connectWhatsAppForPairing(phoneNumber) {
   if (pairingInProgress) throw new Error('A pairing request is already in progress.');
   pairingInProgress = true;
   waStatus = { ...waStatus, state: 'connecting', lastError: null };
+  let reconnecting = false;
 
-  try {
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
-    if (state.creds.registered) {
-      throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
-    }
+  const socketOptions = async (state) => {
     const { version } = await fetchLatestBaileysVersion();
-    const sock = makeWASocket({
+    return makeWASocket({
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
@@ -246,17 +243,21 @@ async function connectWhatsAppForPairing(phoneNumber) {
       browser: ['PRADEEPK', 'Chrome', '1.0.0'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 25000
+      keepAliveIntervalMs: 25000,
+      markOnlineOnConnect: true
     });
-    waSocket = sock;
-    let socketClosedError = null;
+  };
+
+  const attachSocketEvents = (sock, saveCreds) => {
     sock.ev.on('creds.update', saveCreds);
-    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
+      if (isNewLogin) {
+        console.log('[WhatsApp] New login credentials received.');
+      }
       if (connection === 'open') {
         let profilePic = null;
-        try {
-          profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
-        } catch {}
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
+        waSocket = sock;
         waStatus = {
           connected: true,
           state: 'connected',
@@ -266,34 +267,66 @@ async function connectWhatsAppForPairing(phoneNumber) {
           lastSeen: new Date().toISOString(),
           lastError: null
         };
+        console.log('[WhatsApp] Connection opened successfully.');
       } else if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
-        socketClosedError = code
+        const message = code
           ? `WhatsApp closed the connection (status ${code}): ${reason}`
-          : `WhatsApp closed the connection before pairing completed: ${reason}`;
-        console.error('[WhatsApp] connection closed:', socketClosedError);
+          : `WhatsApp closed the connection: ${reason}`;
+        console.error('[WhatsApp] connection closed:', message);
+
+        if (waSocket === sock) waSocket = null;
+        if (code === DisconnectReason.restartRequired && !reconnecting) {
+          reconnecting = true;
+          waStatus = { connected: false, state: 'reconnecting', phone: phoneNumber, lastError: null };
+          console.log('[WhatsApp] Restart required after pairing; reconnecting with saved credentials.');
+          setTimeout(async () => {
+            try {
+              const latest = await useMultiFileAuthState(SESSION_DIR);
+              if (!latest.state.creds.registered) {
+                throw new Error('WhatsApp did not save the new login credentials. Please reset the session and pair again.');
+              }
+              const nextSock = await socketOptions(latest.state);
+              waSocket = nextSock;
+              attachSocketEvents(nextSock, latest.saveCreds);
+            } catch (error) {
+              reconnecting = false;
+              waStatus = { connected: false, state: 'error', phone: null, lastError: error.message };
+              console.error('[WhatsApp] reconnect after pairing failed:', error.message);
+            }
+          }, 500);
+          return;
+        }
+
         waStatus = {
           connected: false,
           state: 'disconnected',
           phone: null,
           name: null,
           profilePic: null,
-          lastError: socketClosedError
+          lastError: message
         };
       }
     });
+  };
 
-    // Allow the WebSocket handshake a brief moment, but never leave the dashboard waiting forever.
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    if (state.creds.registered) {
+      throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
+    }
+    const sock = await socketOptions(state);
+    waSocket = sock;
+    attachSocketEvents(sock, saveCreds);
+
     await new Promise(resolve => setTimeout(resolve, 1200));
-    if (socketClosedError) throw new Error(socketClosedError);
-    if (!waSocket) throw new Error('WhatsApp socket was not initialized. Restart the dashboard server and retry.');
+    if (waSocket !== sock) throw new Error('WhatsApp socket closed before the pairing request. Please retry.');
     waStatus = { connected: false, state: 'requesting-code', phone: phoneNumber, lastError: null };
     const code = await Promise.race([
       sock.requestPairingCode(phoneNumber),
       new Promise((_, reject) => setTimeout(() => reject(new Error('WhatsApp did not return a pairing code within 25 seconds. Check the internet connection and retry.')), 25000))
     ]);
-    if (socketClosedError) throw new Error(socketClosedError);
     waStatus = { connected: false, state: 'pairing', phone: phoneNumber, lastError: null };
     console.log('[WhatsApp] Pairing code generated successfully.');
     return code;
