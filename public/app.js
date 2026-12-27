@@ -444,7 +444,9 @@ async function renderApiKeys() {
     list.replaceChildren();
     (d.apiKeys || []).forEach(key => {
       const row = document.createElement('div'); row.className = 'api-key-row';
-      const info = document.createElement('span'); info.textContent = key.label + ' · ' + key.provider + ' · ' + (key.status || 'added');
+      const info = document.createElement('span'); info.textContent = key.label + ' · ' + key.provider + ' · ' + ({active:'ACTIVE',invalid:'INVALID',unverified:'UNVERIFIED'}[key.status] || 'CHECKING') + (key.healthMessage ? ' · ' + key.healthMessage : '');
+      const check = document.createElement('button'); check.type='button'; check.className='text-button'; check.textContent='Check now';
+      check.addEventListener('click', async () => { check.disabled=true; check.textContent='Checking…'; try { const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}); const dd=await rr.json(); if(!rr.ok) throw new Error(dd.error||'Check failed'); await renderApiKeys(); } catch(error){showToast(error.message,'error');} });
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'danger-button'; remove.textContent = 'Remove';
       remove.addEventListener('click', async () => {
         if (!await showConfirm({title:'Remove API key?',message:'AI features using this provider will no longer be able to use this key.',confirmText:'Remove',danger:true})) return;
@@ -452,8 +454,10 @@ async function renderApiKeys() {
         const result = await rr.json(); if (!rr.ok) { showToast(result.error || 'Remove failed','error'); return; }
         await loadSettings(); await renderApiKeys();
       });
-      row.append(info, remove); list.append(row);
+      row.append(info, check, remove); list.append(row);
     });
+    const keys=d.apiKeys||[]; const active=keys.filter(k=>k.status==='active').length; const problem=keys.filter(k=>k.status==='invalid').length;
+    $('#api-total').textContent=keys.length; $('#api-active').textContent=active; $('#api-problem').textContent=problem; $('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
     if (!list.children.length) { const empty = document.createElement('p'); empty.className='small muted'; empty.textContent='No API keys added yet.'; list.append(empty); }
   } catch {}
 }
@@ -465,8 +469,8 @@ $('#add-api').addEventListener('click', async () => {
     const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret})});
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not save API key.');
     $('#api-secret').value = '';
-    $('#api-note').textContent = 'API key सुरक्षित रूप से सेव हो गई। AI फीचर्स इसी API Manager से key लेंगे।';
-    await loadSettings(); await renderApiKeys(); showToast('API key added.');
+    $('#api-note').textContent = d.key.status==='active' ? 'API key verify हो गई और ACTIVE है।' : (d.key.status==='invalid' ? 'Key सेव है लेकिन verification असफल हुआ: '+d.key.healthMessage : 'Key सेव है, लेकिन इस provider की automatic verification उपलब्ध नहीं है।');
+    await loadSettings(); await renderApiKeys(); showToast(d.key.status==='active'?'API key verified and active.':'API key saved; check its status.');
   } catch (error) { $('#api-note').textContent = error.message; }
 });
 
