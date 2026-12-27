@@ -71,7 +71,7 @@ const defaults = {
   groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
-  apiKeys: [],
+  apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
 
@@ -339,6 +339,7 @@ async function runContentPostingCycle() {
 
 
 app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
+app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';settings.updatedAt=new Date().toISOString();writeSettings(settings);res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
 app.post('/api/manual/texts', (req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
@@ -371,6 +372,8 @@ app.delete('/api/media/library',async(_req,res)=>{
 
 
 let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false;
+const AI_QUEUE_FILE=path.join(DATA_DIR,'ai-queue.json');
+let aiQueue=readJsonArray(AI_QUEUE_FILE);
 async function sendQueueItemToGroups(item,payload,groups,mode){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   for(const groupId of groups){
@@ -380,6 +383,7 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
     if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);
     item.sentGroups.push(groupId);
     if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
+    else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
     else writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
     const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
   }
@@ -417,15 +421,17 @@ async function runAiPostingCycle(){
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
   if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
   const buffer=await fs.promises.readFile(file),mime=photo.type||'image/jpeg';
+  let job=aiQueue.find(x=>x.photoHash===photo.hash);
   const language=String(settings.aiLanguage||'Hindi'),kind=String(settings.aiType||'Auto choose');
   const prompt='Study the attached photo and create one original, natural '+language+' '+kind+' (Shayari or joke) suitable as a WhatsApp caption. Keep it concise, meaningful and specific to the image. Return only the caption. Do not add a watermark.';
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
-  const formatted=settings.postFormat?applySelfChatFormat(raw,settings.postFormat):raw;
+  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);writeJsonArray(AI_QUEUE_FILE,aiQueue);}
+  const formatted=settings.postFormat?applySelfChatFormat(job.caption,settings.postFormat):job.caption;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
-  const done=await sendQueueItemToGroups({sentGroups:[]},{image:buffer,caption},groups,'ai');
-  if(done){photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
+  const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
+  if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
  }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
  finally{aiPostingBusy=false;}
 }
