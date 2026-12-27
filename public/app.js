@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark',pairing:'Pairing'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark',groups:'Groups & Timing',pairing:'Pairing'};
 
 function openPage(name) {
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
@@ -21,6 +21,10 @@ async function loadSettings() {
     }
     $('#watermark-text').value = data.watermark || '';
     $('#watermark-preview').textContent = data.watermark || 'Your watermark';
+    $('#posting-gap').value = data.postingGapSeconds ?? 0;
+    $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
+    $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
+    window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
   } catch {}
 }
 function updateModeStatus(mode, enabled) {
@@ -116,6 +120,50 @@ $('#save-manual-text').addEventListener('click', () => {
   const value = $('#manual-text').value.trim();
   $('#txt-info').textContent = value ? countNumberedItems(value) + ' numbered text items loaded in this screen. Persistent import is not enabled yet.' : 'Add content first.';
   updateManualTextCount();
+});
+
+
+let availableGroups = [];
+function renderGroupChoices() {
+  const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+  for (const [target, selected] of [['posting-group-list',saved.postingGroups],['autoreply-group-list',saved.autoReplyGroups]]) {
+    const root = $('#' + target);
+    root.replaceChildren();
+    if (!availableGroups.length) { root.textContent = 'No groups loaded.'; continue; }
+    for (const group of availableGroups) {
+      const label = document.createElement('label');
+      label.className = 'group-choice';
+      const input = document.createElement('input');
+      input.type = 'checkbox'; input.value = group.id; input.checked = selected.includes(group.id);
+      input.dataset.groupTarget = target;
+      const name = document.createElement('span'); name.textContent = group.name;
+      const count = document.createElement('small'); count.textContent = group.participants + ' members';
+      label.append(input,name,count); root.append(label);
+    }
+  }
+  $('#auto-reply-group-count').textContent = (window.savedGroupSettings?.autoReplyGroups || []).length;
+}
+$('#load-groups').addEventListener('click', async () => {
+  $('#group-settings-note').textContent = 'Loading groups from WhatsApp…';
+  try {
+    const r = await fetch('/api/whatsapp/groups'); const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Could not load groups');
+    availableGroups = data.groups || []; renderGroupChoices();
+    $('#group-settings-note').textContent = availableGroups.length + ' groups loaded.';
+  } catch(e) { $('#group-settings-note').textContent = e.message; }
+});
+$('#posting-gap').addEventListener('input', e => $('#gap-value').textContent = e.target.value + ' sec');
+$('#save-group-settings').addEventListener('click', async () => {
+  const postingGroups = $('[data-group-target="posting-group-list"]:checked').map(x=>x.value);
+  const autoReplyGroups = $('[data-group-target="autoreply-group-list"]:checked').map(x=>x.value);
+  const postingGapSeconds = Number($('#posting-gap').value);
+  try {
+    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups,postingGapSeconds})});
+    const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
+    window.savedGroupSettings = {postingGroups,autoReplyGroups};
+    $('#auto-reply-group-count').textContent = autoReplyGroups.length;
+    $('#group-settings-note').textContent = 'Saved: '+postingGroups.length+' posting groups · '+autoReplyGroups.length+' Auto Reply groups · '+postingGapSeconds+' sec gap.';
+  } catch(e) { $('#group-settings-note').textContent = e.message; }
 });
 
 async function refreshWhatsApp() {
