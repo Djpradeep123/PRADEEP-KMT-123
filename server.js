@@ -59,6 +59,7 @@ const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, autoReply: false },
   groups: [], postingGroups: [], autoReplyGroups: [], postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
+  postFormat: '',
   apiKeys: [],
   updatedAt: null
 };
@@ -76,7 +77,56 @@ function writeSettings(next) {
 }
 
 let settings = readSettings();
-let waSocket = null;
+
+const FORMAT_LABELS = {
+  B: 'Bold', I: 'Italic', M: 'Monospace',
+  F: 'Inline Frame', Q: 'Quote + Smart Highlight',
+  H: 'Smart Highlight', N: 'Single Line Frame'
+};
+function formatImportantWords(text) {
+  const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
+  const wordPattern = /[\\p{L}\\p{M}\\p{N}]+/gu;
+  const matches = [...String(text).matchAll(wordPattern)];
+  const candidates = matches.filter(m => [...m[0]].filter(ch => /[\\p{L}\\p{N}]/u.test(ch)).length > 2 && !stop.has(m[0].toLowerCase()));
+  const chosen = candidates.sort((a,b) => [...b[0]].length - [...a[0]].length).slice(0,4);
+  const starts = new Set(chosen.map(m => m.index));
+  return String(text).replace(wordPattern, (word, offset) => starts.has(offset) ? "*" + word + "*" : word);
+}
+function applySelfChatFormat(text, mode) {
+  const value = String(text || '').replace(/\\r\\n?/g, '\\n').trim();
+  if (!value) return value;
+  const lines = value.split('\\n');
+  if (mode === 'B') return lines.map(line => line.trim() ? '*' + line.trim() + '*' : '').join('\\n');
+  if (mode === 'I') return lines.map(line => line.trim() ? '_' + line.trim() + '_' : '').join('\\n');
+  if (mode === 'M') return lines.map(line => line.trim() ? '\\x60\\x60\\x60' + line.trim() + '\\x60\\x60\\x60' : '').join('\\n');
+  if (mode === 'F') return lines.map(line => line.trim() ? '\\x60' + line.trim() + '\\x60' : '').join('\\n');
+  if (mode === 'Q') return lines.map(line => line.trim() ? '> ' + formatImportantWords(line.trim()) : '').join('\\n');
+  if (mode === 'N') return '~*-    ‷' + value.replace(/\\s+/g, ' ').trim() + '‴    -*~';
+  if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\\n');
+  return value;
+}
+async function handleSelfChatFormatCommand(sock, message) {
+  const key = message?.key || {};
+  if (!key.fromMe || !sock?.user?.id) return false;
+  const normalize = value => String(value || '').replace(/:\\d+(?=@)/, '');
+  const own = new Set([normalize(sock.user.id), normalize(sock.user.lid)].filter(Boolean));
+  const remote = normalize(key.remoteJid);
+  if (!own.has(remote)) return false;
+  const body = message.message || {};
+  const text = String(body.conversation || body.extendedTextMessage?.text || '').trim();
+  if (!/^[BIFQHMN]$/i.test(text)) return false;
+  const mode = text.toUpperCase();
+  settings.postFormat = mode;
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  const sample = 'कुछ यादें दिल के बहुत करीब होती हैं।';
+  const preview = applySelfChatFormat(sample, mode);
+  const reply = '👑 *PRADEEP KMT • FORMAT ON*\\n✅ *ACTIVE: ' + mode + ' — ' + FORMAT_LABELS[mode] + '*\\n\\n' + preview + '\\n\\nयह Formatting Style सेव हो गई है और Content Live Posting में लागू होगी।';
+  await sock.sendMessage(key.remoteJid, { text: reply }, { quoted: message });
+  console.log('[Format] Self Chat style changed:', mode);
+  return true;
+}
+\nlet waSocket = null;
 let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
 let pairingInProgress = false;
 let controlBusy = false;
@@ -491,6 +541,12 @@ async function connectWhatsAppForPairing(phoneNumber) {
 
   const attachSocketEvents = (sock, saveCreds) => {
     sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+      for (const message of messages || []) {
+        try { await handleSelfChatFormatCommand(sock, message); }
+        catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
+      }
+    });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
       if (isNewLogin) {
         console.log('[WhatsApp] New login credentials received.');
