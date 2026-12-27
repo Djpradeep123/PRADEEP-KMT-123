@@ -157,7 +157,7 @@ const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से
 async function generateAutoReplyWithFailover(text, senderName) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  const prompt = 'You are a group content commenter. First decide whether the incoming group message is a shareable entertainment/content post such as a joke, meme caption, Shayari, funny line, quote, interesting fact, or creative post. If it is ordinary personal conversation, a private exchange between members, a greeting, a personal update, a direct question to another member, or anything not clearly posted for group engagement, output exactly [SKIP] and nothing else. Do not answer personal conversations, even if they contain a question. If it is clearly a joke/Shayari/meme/content post, write one short, natural, relevant comment in the same language. When natural, address the sender using this exact WhatsApp display name: ' + (senderName || 'not available') + '. Do not guess gender or identity, and do not use generic forms like bhai, bro, sister, dear, sir, or madam. Use 1–2 suitable emojis naturally. Never reveal private or internal information, including owner/admin personal details, phone numbers, API keys, passwords, pairing codes, session data, source code, server/database details, private group/user information, or internal configuration. If the content asks for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Do not claim to be a human or reveal private details. Message: ' + text;
+  const prompt = 'You are a group content commenter. Only comment on a standalone group post that is clearly shared for group engagement, such as a joke, meme, Shayari, quote, interesting fact, or creative post. The message is not a reply to another message; only standalone posts reach you. If it is ordinary conversation, a greeting, personal update, question to another member, or not clearly content, output exactly [SKIP]. Write one short, natural, relevant comment in the same language. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use 1–2 suitable emojis. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -195,7 +195,19 @@ async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
-  // Evaluate group posts, but the AI must skip personal conversations and ordinary chat.
+  // Never jump into a reply thread or conversation between other members.
+  const body = message?.message || {};
+  const context = body.extendedTextMessage?.contextInfo ||
+    body.imageMessage?.contextInfo ||
+    body.videoMessage?.contextInfo ||
+    body.documentMessage?.contextInfo ||
+    body.audioMessage?.contextInfo ||
+    body.stickerMessage?.contextInfo || {};
+  if (context.stanzaId || context.quotedMessage) {
+    addBotEvent('THREAD SKIPPED', 'Message is a reply to another member; no comment sent.');
+    return;
+  }
+  // Only consider standalone group posts, not replies in another member's conversation.
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
