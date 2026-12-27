@@ -22,7 +22,6 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, 'data');
 const SESSION_DIR = path.join(__dirname, '.sessions');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
-const POSTING_GAP_FILE = path.join(DATA_DIR, 'posting-gap.json');
 const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
 const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
 const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
@@ -99,19 +98,7 @@ function writeSettings(next) {
 
 let settings = readSettings();
 settings.modeStopReasons = settings.modeStopReasons || {};
-function readPersistentPostingGap() {
-  try {
-    const value = JSON.parse(fs.readFileSync(POSTING_GAP_FILE, 'utf8')).seconds;
-    return Number.isInteger(value) && value >= 0 && value <= 20 ? value : null;
-  } catch { return null; }
-}
-function writePersistentPostingGap(seconds) {
-  fs.mkdirSync(DATA_DIR, {recursive:true});
-  fs.writeFileSync(POSTING_GAP_FILE, JSON.stringify({seconds, updatedAt:new Date().toISOString()}, null, 2), {mode:0o600});
-}
-const savedPostingGap = readPersistentPostingGap();
-if (savedPostingGap !== null) settings.postingGapSeconds = savedPostingGap;
-else writePersistentPostingGap(Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0)));
+settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
 function bindGroupsToWhatsAppAccount(rawJid) {
   const phone = String(rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   if (!phone) return;
@@ -736,7 +723,6 @@ app.put('/api/posting-gap', (req,res) => {
   const gap = Number(req.body?.postingGapSeconds);
   if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({error:'Posting gap must be between 0 and 20 seconds.'});
   settings.postingGapSeconds = gap;
-  writePersistentPostingGap(gap);
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ok:true,postingGapSeconds:settings.postingGapSeconds});
@@ -798,8 +784,6 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
 
 app.get('/api/settings', (_req, res) => {
-  const persistentGap = readPersistentPostingGap();
-  if (persistentGap !== null) settings.postingGapSeconds = persistentGap;
   const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
   res.json(safe);
 });
