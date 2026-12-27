@@ -40,8 +40,10 @@ function updateApiHealth(data) {
   $('#api-active').textContent = active;
   $('#api-problem').textContent = problem;
   $('#api-percent').textContent = pct + '%';
+  $('#home-api-total').textContent = total;
   $('#home-api-active').textContent = active;
   $('#home-api-problem').textContent = problem;
+  $('#home-api-percent').textContent = pct + '%';
   const state = $('#home-api-state');
   state.textContent = total ? (problem ? 'CHECK REQUIRED' : (active ? 'MONITORED' : 'UNVERIFIED')) : 'NOT CONFIGURED';
   state.className = 'pill ' + (problem ? 'off' : (active ? 'on' : 'off'));
