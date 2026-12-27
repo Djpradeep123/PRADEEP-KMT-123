@@ -238,12 +238,35 @@ async function handleAutoReplyMessage(sock, message) {
     body.buttonsResponseMessage?.contextInfo ||
     body.templateButtonReplyMessage?.contextInfo || {};
   const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
-  const botIds = [sock.user?.id, sock.user?.lid].map(normalizeJid).filter(Boolean);
-  const mentioned = (Array.isArray(context.mentionedJid) ? context.mentionedJid : [])
-    .some(jid => botIds.includes(normalizeJid(jid)));
-  const quotedSender = normalizeJid(context.participant || context.remoteJid);
+  const botJids = [sock.user?.id, sock.user?.lid].filter(Boolean).map(String);
+  const botIds = botJids.map(normalizeJid).filter(Boolean);
+  const jidMatchesBot = async jid => {
+    if (!jid) return false;
+    const candidate = String(jid);
+    if (botJids.some(value => value === candidate) || botIds.includes(normalizeJid(candidate))) return true;
+    try {
+      const mapping = sock.signalRepository?.lidMapping;
+      if (candidate.endsWith('@lid') && typeof mapping?.getPNForLID === 'function') {
+        const pn = await mapping.getPNForLID(candidate);
+        if (pn && botIds.includes(normalizeJid(pn))) return true;
+      }
+      if (candidate.endsWith('@s.whatsapp.net') && typeof mapping?.getLIDForPN === 'function') {
+        const lid = await mapping.getLIDForPN(candidate);
+        if (lid && botJids.includes(String(lid))) return true;
+      }
+    } catch (error) {
+      console.warn('[Auto Reply] Could not resolve mention JID alias:', error.message);
+    }
+    return false;
+  };
+  const mentionList = Array.isArray(context.mentionedJid) ? context.mentionedJid : [];
+  let mentioned = false;
+  for (const jid of mentionList) {
+    if (await jidMatchesBot(jid)) { mentioned = true; break; }
+  }
+  const quotedSenderJid = context.participant || context.remoteJid || '';
   const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
-  const repliedToBot = hasReplyContext && botIds.includes(quotedSender);
+  const repliedToBot = hasReplyContext && await jidMatchesBot(quotedSenderJid);
   const directed = mentioned || repliedToBot;
   if (hasReplyContext && !directed) {
     addBotEvent('THREAD SKIPPED', 'Reply belongs to another member; bot was not mentioned.');
