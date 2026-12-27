@@ -399,16 +399,35 @@ app.delete('/api/keys/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+function validatePostingMode(mode) {
+  if (!waStatus.connected || !waSocket) return 'WhatsApp कनेक्ट नहीं है। पहले WhatsApp कनेक्ट करें।';
+  if (!Array.isArray(settings.postingGroups) || settings.postingGroups.length === 0) return 'कोई Posting Group चुना नहीं है। पहले Groups चुनें।';
+  if (!String(settings.watermark || '').trim()) return 'Global Watermark खाली है। पहले Watermark सेव करें।';
+  if (mode === 'content') {
+    if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
+    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
+    if (!contentLibrary.some(item => ['pending','ready','sending','error'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
+    return null;
+  }
+  if (mode === 'manual') return 'Manual Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  if (mode === 'ai') return 'AI Generation/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  if (mode === 'media') return 'Media Upload/Posting Worker अभी कनेक्ट नहीं है। Posting चालू नहीं की गई।';
+  return null;
+}
 app.patch('/api/modes/:mode', (req, res) => {
   const allowed = ['manual', 'ai', 'content', 'media', 'autoReply'];
   const { mode } = req.params;
   if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
     return res.status(400).json({ error: 'Invalid mode or enabled value.' });
   }
+  if (req.body.enabled && ['manual','ai','content','media'].includes(mode)) {
+    const reason = validatePostingMode(mode);
+    if (reason) return res.status(409).json({ ok:false, mode, enabled:false, error:reason });
+  }
   const wasEnabled = !!settings.modes[mode];
   settings.modes[mode] = req.body.enabled;
   if (mode === 'content' && req.body.enabled && !wasEnabled) {
-    for (const item of contentLibrary) if (item.status === 'error') item.status = item.caption ? 'ready' : 'pending';
+    for (const item of contentLibrary) if (item.status === 'error') { item.status = item.caption ? 'ready' : 'pending'; delete item.nextRetryAt; }
     writeContentLibrary(contentLibrary);
   }
   settings.updatedAt = new Date().toISOString();
