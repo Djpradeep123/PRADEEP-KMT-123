@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import pino from 'pino';
 import multer from 'multer';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -69,6 +72,13 @@ let settings = readSettings();
 let waSocket = null;
 let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
 let pairingInProgress = false;
+let controlBusy = false;
+const CONTROL_PROCESS = 'pradeep-kmt-123';
+const runCommand = (cmd, args, timeout=60000) => execFileAsync(cmd, args, {cwd:__dirname, timeout, maxBuffer:1048576});
+async function pm2Info() {
+  try { const r=await runCommand('pm2',['jlist']); const list=JSON.parse(r.stdout||'[]'); const p=list.find(x=>x.name===CONTROL_PROCESS); return {running:p?.pm2_env?.status==='online',status:p?.pm2_env?.status||'stopped'}; }
+  catch(e) { return {running:false,status:'pm2-unavailable',error:e.message}; }
+}
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -147,6 +157,34 @@ app.put('/api/group-settings', (req, res) => {
   res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: gap });
 });
 
+app.get('/api/control/status', async (_req,res) => {
+ try {
+  const b=await runCommand('git',['branch','--show-current']);
+  const v=await runCommand('git',['rev-parse','--short','HEAD']);
+  let behind=0; try { await runCommand('git',['fetch','origin','main'],45000); const n=await runCommand('git',['rev-list','--count','HEAD..origin/main']); behind=Number(n.stdout.trim())||0; } catch {}
+  res.json({ok:true,branch:b.stdout.trim(),revision:v.stdout.trim(),behind,busy:controlBusy,process:await pm2Info()});
+ } catch(e) { res.status(500).json({error:e.message}); }
+});
+app.post('/api/control/update', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'}); controlBusy=true;
+ try { const st=await runCommand('git',['status','--porcelain']); if(st.stdout.trim()) return res.status(409).json({error:'Local changes exist. Back them up or commit them before updating.'});
+  await runCommand('git',['fetch','origin','main'],45000); const n=await runCommand('git',['rev-list','--count','HEAD..origin/main']);
+  if(!(Number(n.stdout.trim())>0)) return res.json({ok:true,message:'Already up to date.',updated:false});
+  const p=await runCommand('git',['pull','--ff-only','origin','main'],90000); res.json({ok:true,message:'Update downloaded. Restart to apply it.',output:(p.stdout+p.stderr).slice(-2500),updated:true});
+ } catch(e) { res.status(500).json({error:(e.stderr||e.message||'Update failed').slice(-2500)}); } finally { controlBusy=false; }
+});
+app.post('/api/control/start', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'}); controlBusy=true;
+ try { const p=await pm2Info(); if(p.running) return res.json({ok:true,message:'Bot is already running.'});
+  await runCommand('pm2',['start',path.join(__dirname,'server.js'),'--name',CONTROL_PROCESS],30000); res.json({ok:true,message:'Started under PM2.'});
+ } catch(e) { res.status(500).json({error:'PM2 is required. Start the dashboard under PM2 first. '+(e.stderr||e.message)}); } finally {controlBusy=false;}
+});
+app.post('/api/control/restart', async (_req,res) => {
+ if(controlBusy) return res.status(409).json({error:'Another control action is running.'});
+ const p=await pm2Info(); if(!p.running) return res.status(409).json({error:'The dashboard is not managed by PM2 yet. Set it up under PM2 first.'});
+ res.json({ok:true,message:'Restarting. Reopen the dashboard shortly.'});
+ setTimeout(()=>runCommand('pm2',['restart',CONTROL_PROCESS,'--update-env'],30000).catch(e=>console.error(e.message)),300);
+});
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, app: 'PRADEEP-KMT-123', time: new Date().toISOString() });
 });
@@ -269,6 +307,6 @@ app.post('/api/whatsapp/disconnect', async (_req, res) => {
   }
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+app.listen(PORT, '127.0.0.1', () => {
   console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
 });
