@@ -22,6 +22,7 @@ function showToast(message,type='info') {
 }
 
 function openPage(name) {
+  if (name === 'auto-reply-groups') name = 'posting-groups';
   $$('.page').forEach((el) => el.classList.toggle('active', el.id === 'page-' + name));
   $$('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.page === name));
   $('#page-title').textContent = titles[name] || 'Dashboard';
