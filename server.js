@@ -1139,6 +1139,22 @@ async function connectWhatsAppForPairing(phoneNumber) {
 
 
 let restoreAttempt = 0;
+let reconnectTimer = null;
+function scheduleWhatsAppReconnect(reason = 'connection lost') {
+  if (reconnectTimer || pairingInProgress) return;
+  const latestCode = waStatus?.lastError || reason;
+  waStatus = {
+    ...waStatus,
+    connected: false,
+    state: 'reconnecting',
+    lastError: latestCode
+  };
+  console.log('[WhatsApp] Reconnect scheduled in 5 seconds:', reason);
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    await restoreWhatsAppSession();
+  }, 5000);
+}
 async function restoreWhatsAppSession() {
   if (waSocket || pairingInProgress) return;
   try {
@@ -1174,6 +1190,7 @@ async function restoreWhatsAppSession() {
         bindGroupsToWhatsAppAccount(sock.user?.id);
         waHealth.connectedSince=Date.now();
         restoreAttempt = 0;
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
         waStatus = {
@@ -1191,24 +1208,30 @@ async function restoreWhatsAppSession() {
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
         if (waSocket === sock) waSocket = null;
+        const message = `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`;
+        const requiresManualLogin = code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden || code === DisconnectReason.badSession;
         waStatus = {
           connected: false,
-          state: code === DisconnectReason.restartRequired ? 'reconnecting' : 'disconnected',
-          phone: null,
-          name: null,
-          profilePic: null,
-          lastError: `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`
+          state: requiresManualLogin ? 'disconnected' : 'reconnecting',
+          phone: waStatus.phone || null,
+          name: waStatus.name || null,
+          profilePic: waStatus.profilePic || null,
+          lastError: message
         };
-        if (code === DisconnectReason.restartRequired && restoreAttempt < 3) {
+        if (!requiresManualLogin) {
           restoreAttempt += 1;
-          setTimeout(() => restoreWhatsAppSession(), 1000 * restoreAttempt);
+          scheduleWhatsAppReconnect(message);
+        } else {
+          console.error('[WhatsApp] Session needs manual relinking; automatic reconnect stopped.');
         }
       }
     });
   } catch (error) {
     waSocket = null;
-    waStatus = { connected: false, state: 'error', phone: null, lastError: 'Saved WhatsApp session could not be restored: ' + error.message };
-    console.error('[WhatsApp] startup session restore failed:', error.message);
+    const message = 'Saved WhatsApp session reconnect failed: ' + error.message;
+    waStatus = { ...waStatus, connected: false, state: 'reconnecting', lastError: message };
+    console.error('[WhatsApp] session restore failed:', error.message);
+    scheduleWhatsAppReconnect(message);
   }
 }
 
