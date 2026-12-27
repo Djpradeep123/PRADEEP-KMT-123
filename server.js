@@ -88,6 +88,18 @@ app.get('/api/library/manual', (_req, res) => {
   res.json({ items: photoLibrary, total: photoLibrary.length });
 });
 
+app.delete('/api/library/manual', (_req, res) => {
+  let removed = 0;
+  for (const item of photoLibrary) {
+    if (item.filename && path.basename(item.filename) === item.filename) {
+      try { fs.rmSync(path.join(LIBRARY_DIR, item.filename), { force: true }); removed++; } catch {}
+    }
+  }
+  photoLibrary = [];
+  writePhotoLibrary(photoLibrary);
+  res.json({ ok: true, removed, total: 0 });
+});
+
 app.post('/api/library/manual', (req, res) => {
   photoUpload.array('photos', 100)(req, res, (error) => {
     if (error) return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Each photo must be 15 MB or smaller.' : (error.message || 'Photo upload failed.') });
