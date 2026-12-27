@@ -218,7 +218,7 @@ async function loadManualLibrary() {
   } catch {}
 }
 async function loadContentCount() {
-  try { const r = await fetch('/api/content/library', { cache:'no-store' }); const d = await r.json(); $('#content-count-note').textContent = d.total + ' saved photos · ' + (d.items || []).filter(x => x.status === 'pending').length + ' awaiting AI text reading'; $('#content-photo-count').textContent = d.total; } catch {}
+  try { const r = await fetch('/api/content/library', { cache:'no-store' }); const d = await r.json(); const items = d.items || []; const pending = items.filter(x => ['pending','ready','sending'].includes(x.status)).length; const posted = items.filter(x => x.status === 'posted').length; $('#content-count-note').textContent = d.total + ' saved · ' + pending + ' queued · ' + posted + ' posted'; $('#content-photo-count').textContent = d.total; } catch {}
 }
 $('#content-photos').addEventListener('change', async (e) => {
   const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
@@ -232,14 +232,6 @@ $('#content-photos').addEventListener('change', async (e) => {
     showToast(d.added + ' photos saved · ' + d.duplicates + ' duplicates skipped.');
   } catch (error) { $('#content-count-note').textContent = error.message; }
   e.target.value = '';
-});
-$('#process-content-ocr').addEventListener('click', async () => {
-  $('#content-count-note').textContent = 'AI is reading saved photos…';
-  try {
-    const r = await fetch('/api/content/ocr', {method:'POST'}); const d = await r.json();
-    if (!r.ok) throw new Error(d.error || 'OCR failed.');
-    await loadContentCount(); showToast(d.processed + ' photos read · ' + d.failed + ' failed.');
-  } catch (error) { $('#content-count-note').textContent = error.message; showToast(error.message,'error'); }
 });
 $('#clear-content-files').addEventListener('click', async () => {
   const r0 = await fetch('/api/content/library'); const d0 = await r0.json();
