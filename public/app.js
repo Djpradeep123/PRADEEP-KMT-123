@@ -531,6 +531,7 @@ loadManualLibrary();
 loadMediaCount();
 loadContentCount();
 loadFunStatus();
+setInterval(loadFunStatus, 3000);
 restoreSavedGroups();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
