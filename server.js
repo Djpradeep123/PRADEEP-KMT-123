@@ -129,18 +129,53 @@ function applySelfChatFormat(text, mode) {
 }
 const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
+const liveBotEvents = [];
+function addBotEvent(type, message) {
+  liveBotEvents.unshift({ time: new Date().toISOString(), type, message: String(message || '').slice(0, 240) });
+  if (liveBotEvents.length > 60) liveBotEvents.length = 60;
+  console.log('[Live] ' + type + ': ' + message);
+}
+app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
 function getIncomingMessageText(message) {
   const body = message?.message || {};
-  return String(
-    body.conversation ||
-    body.extendedTextMessage?.text ||
-    body.imageMessage?.caption ||
-    body.videoMessage?.caption ||
-    body.documentMessage?.caption ||
-    body.buttonsResponseMessage?.selectedDisplayText ||
-    body.listResponseMessage?.title ||
-    ''
-  ).trim().slice(0, 3000);
+  return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
+}
+async function generateAutoReplyWithFailover(text) {
+  const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
+  if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
+  const prompt = 'Reply naturally and briefly to this WhatsApp group message. Use Hindi by default, but match the message language. Do not mention AI, do not add a watermark, and use at most 2 short sentences. Message: ' + text;
+  const failures = [];
+  for (const key of keys) {
+    const provider = String(key.provider).toLowerCase();
+    try {
+      let reply = '';
+      if (provider.includes('gemini')) {
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(key.secret), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || 'Gemini HTTP ' + response.status);
+        reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+      } else if (provider.includes('openai')) {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
+          body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 120 })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || 'OpenAI HTTP ' + response.status);
+        reply = data.choices?.[0]?.message?.content?.trim() || '';
+      }
+      if (!reply) throw new Error('Provider returned an empty reply.');
+      addBotEvent('API OK', key.label + ' generated a reply.');
+      return reply.slice(0, 700);
+    } catch (error) {
+      const reason = String(error.message || 'API error');
+      failures.push(key.label + ': ' + reason);
+      addBotEvent('API FAIL', key.label + ' failed; trying next API. ' + reason);
+    }
+  }
+  throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
 }
 async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
@@ -150,41 +185,24 @@ async function handleAutoReplyMessage(sock, message) {
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
   const text = getIncomingMessageText(message);
-  if (!text || !key.id) return;
-  if (autoReplySeen.has(key.id)) return;
+  if (!text || !key.id || autoReplySeen.has(key.id)) return;
   autoReplySeen.add(key.id);
   if (autoReplySeen.size > 1500) autoReplySeen.clear();
   const percentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 50)));
   if (Math.random() * 100 >= percentage) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  const now = Date.now();
-  if (now - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
-  const geminiKey = (settings.apiKeys || []).find(item =>
-    String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active'
-  );
-  if (!geminiKey) {
-    console.warn('[Auto Reply] Skipped: no ACTIVE Gemini API key is configured.');
-    return;
-  }
+  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 30000) return;
   try {
-    const prompt = 'You are a helpful WhatsApp group participant. Reply naturally and briefly to the message below. Use Hindi by default, but match the language of the incoming message. Do not mention AI, do not add a watermark, do not use markdown, and do not reply with more than 2 short sentences. If the message is only a greeting, greet back. Message: ' + text;
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'Gemini reply generation failed.');
-    const reply = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').slice(0, 700);
-    if (!reply) throw new Error('Gemini returned an empty reply.');
+    addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
+    const reply = await generateAutoReplyWithFailover(text);
     await sock.sendMessage(groupId, { text: reply }, { quoted: message });
     autoReplyLastSent.set(cooldownKey, Date.now());
-    waHealth.sendSuccess++;
-    waHealth.lastActivity = new Date().toISOString();
-    console.log('[Auto Reply] Reply sent in selected group:', groupId);
+    waHealth.sendSuccess++; waHealth.lastActivity = new Date().toISOString();
+    addBotEvent('REPLY SENT', 'AI reply sent successfully in selected group.');
   } catch (error) {
     waHealth.sendErrors++;
+    addBotEvent('REPLY ERROR', error.message);
     console.error('[Auto Reply] Failed:', error.message);
   }
 }
