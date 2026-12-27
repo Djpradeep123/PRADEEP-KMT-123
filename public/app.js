@@ -364,7 +364,7 @@ async function saveGroupSelection(kind) {
   const autoReplyGroups = isPosting ? saved.autoReplyGroups : selected;
   const gap = Number($('#posting-gap').value || 0);
   try {
-    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups,postingGapSeconds:gap})});
+    const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups})});
     const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
     window.savedGroupSettings = {postingGroups,autoReplyGroups};
     $('#home-posting-groups').textContent = postingGroups.length;
