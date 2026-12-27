@@ -422,12 +422,14 @@ async function runAiPostingCycle(){
   if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
   const buffer=await fs.promises.readFile(file),mime=photo.type||'image/jpeg';
   let job=aiQueue.find(x=>x.photoHash===photo.hash);
+  if(!job){
   const language=String(settings.aiLanguage||'Hindi'),kind=String(settings.aiType||'Auto choose');
   const prompt='Study the attached photo and create one original, natural '+language+' '+kind+' (Shayari or joke) suitable as a WhatsApp caption. Keep it concise, meaningful and specific to the image. Return only the caption. Do not add a watermark.';
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
-  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);writeJsonArray(AI_QUEUE_FILE,aiQueue);}
+  job={id:crypto.randomUUID(),photoHash:photo.hash,caption:raw,sentGroups:[]};aiQueue.push(job);writeJsonArray(AI_QUEUE_FILE,aiQueue);
+  }
   const formatted=settings.postFormat?applySelfChatFormat(job.caption,settings.postFormat):job.caption;
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
