@@ -697,14 +697,11 @@ app.put('/api/posting-gap', (req,res) => {
 app.put('/api/group-settings', (req, res) => {
   const postingGroups = Array.isArray(req.body?.postingGroups) ? req.body.postingGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
   const autoReplyGroups = Array.isArray(req.body?.autoReplyGroups) ? req.body.autoReplyGroups.filter(x => typeof x === 'string').slice(0, 500) : [];
-  const gap = Number(req.body?.postingGapSeconds);
-  if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({ error: 'Posting gap must be between 0 and 20 seconds.' });
   settings.postingGroups = postingGroups;
   settings.autoReplyGroups = autoReplyGroups;
-  settings.postingGapSeconds = gap;
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
-  res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: gap });
+  res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: settings.postingGapSeconds });
 });
 
 app.put('/api/auto-reply-settings', (req, res) => {
