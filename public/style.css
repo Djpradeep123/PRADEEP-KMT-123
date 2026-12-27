@@ -262,3 +262,9 @@ body.modal-open{overflow:hidden}
 .health-grid strong{font-size:16px;color:var(--text)}
 .health-grid span{font-size:8px;letter-spacing:.08em;color:var(--muted);margin-top:3px}
 @media(max-width:600px){.wa-health-card{padding:12px}.health-grid{gap:6px}.health-grid>div{padding:7px}.health-grid strong{font-size:14px}.health-grid span{font-size:7px}}
+
+.health-report-section{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.health-report-heading{font-size:9px;letter-spacing:.1em;font-weight:700;color:var(--muted);margin-bottom:7px}
+.health-report-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0;font-size:11px}
+.health-report-row span{color:var(--muted)}
+.health-report-row strong{font-size:11px;text-align:right;color:var(--text)}
