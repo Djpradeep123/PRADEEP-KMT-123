@@ -1,6 +1,6 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management','posting-gap':'Posting Gap',pairing:'Pairing','bot-control':'Bot Control Center'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management',pairing:'Pairing','bot-control':'Bot Control Center'};
 
 
 function showConfirm({title='Please confirm',message='Are you sure?',confirmText='Continue',danger=false,icon='?'}={}) {
@@ -53,7 +53,7 @@ function updateApiHealth(data) {
 }
 async function loadSettings() {
   try {
-    const response = await fetch('/api/settings');
+    const response = await fetch('/api/settings',{cache:'no-store'});
     const data = await response.json();
     if($('#ai-type'))$('#ai-type').value=data.aiType||'Auto choose';if($('#ai-language'))$('#ai-language').value=data.aiLanguage||'Hindi';
     const manualData=await fetch('/api/manual/texts').then(r=>r.json()).catch(()=>({total:0}));uniqueShayariItems.clear();for(let i=0;i<(manualData.total||0);i++)uniqueShayariItems.add('item-'+i);updateManualTextCount();
@@ -74,6 +74,7 @@ async function loadSettings() {
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
     $('#home-posting-gap').value = data.postingGapSeconds ?? 0;
     $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
+    if($('#home-gap-note')) $('#home-gap-note').textContent = 'Saved setting · ' + (data.postingGapSeconds ?? 0) + ' seconds';
   } catch {}
 }
 let lastModeReasons = {};
@@ -376,22 +377,24 @@ async function saveGroupSelection(kind) {
 $('#save-posting-groups').addEventListener('click', () => saveGroupSelection('posting'));
 $('#save-reply-groups').addEventListener('click', () => saveGroupSelection('reply'));
 let postingGapSaveTimer = null;
+let postingGapSaveSequence = 0;
 async function persistPostingGap(gap) {
+  const sequence = ++postingGapSaveSequence;
   const r = await fetch('/api/posting-gap',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGapSeconds:Number(gap)})});
   const data = await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(data.error || 'Could not save posting gap');
+  if(sequence !== postingGapSaveSequence) return;
   const savedGap = Number(data.postingGapSeconds);
   $('#home-posting-gap').value = savedGap;
   $('#home-gap-value').textContent = savedGap + ' sec';
-  $('#posting-gap').value = savedGap;
-  $('#gap-value').textContent = savedGap + ' sec';
-  $('#gap-settings-note').textContent = 'Posting gap saved: ' + savedGap + ' seconds.';
+  if($('#home-gap-note')) $('#home-gap-note').textContent = 'Saved · ' + savedGap + ' seconds';
 }
 function queuePostingGapSave(value) {
   clearTimeout(postingGapSaveTimer);
+  if($('#home-gap-note')) $('#home-gap-note').textContent = 'Saving…';
   postingGapSaveTimer = setTimeout(()=>persistPostingGap(value).catch(error=>{
-    $('#gap-settings-note').textContent = error.message;
-  }),250);
+    if($('#home-gap-note')) $('#home-gap-note').textContent = 'Save failed · ' + error.message;
+  }),300);
 }
 $('#home-posting-gap').addEventListener('input', e => {
   $('#home-gap-value').textContent = e.target.value + ' sec';
@@ -399,19 +402,9 @@ $('#home-posting-gap').addEventListener('input', e => {
 });
 $('#home-posting-gap').addEventListener('change', e => {
   clearTimeout(postingGapSaveTimer);
-  persistPostingGap(e.target.value).catch(error=>$('#gap-settings-note').textContent=error.message);
-});
-$('#posting-gap').addEventListener('input', e => {
-  $('#gap-value').textContent = e.target.value + ' sec';
-  queuePostingGapSave(e.target.value);
-});
-$('#posting-gap').addEventListener('change', e => {
-  clearTimeout(postingGapSaveTimer);
-  persistPostingGap(e.target.value).catch(error=>$('#gap-settings-note').textContent=error.message);
-});
-$('#save-posting-gap').addEventListener('click', () => {
-  clearTimeout(postingGapSaveTimer);
-  persistPostingGap($('#posting-gap').value).catch(error=>$('#gap-settings-note').textContent=error.message);
+  persistPostingGap(e.target.value).catch(error=>{
+    if($('#home-gap-note')) $('#home-gap-note').textContent = 'Save failed · ' + error.message;
+  });
 });
 
 async function loadControlStatus(){
