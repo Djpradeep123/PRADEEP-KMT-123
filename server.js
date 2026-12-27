@@ -243,7 +243,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
       auth: state,
       logger: pino({ level: 'silent' }),
       printQRInTerminal: false,
-      browser: ['Pradeep KMT', 'Chrome', '1.0.0'],
+      browser: ['PRADEEPK', 'Chrome', '1.0.0'],
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 25000
