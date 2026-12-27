@@ -44,6 +44,8 @@ async function loadSettings() {
     $('#posting-gap').value = data.postingGapSeconds ?? 0;
     $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
+    $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 50;
+    $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 50) + '%';
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
@@ -171,6 +173,18 @@ async function loadGroupsFor(target, noteId) {
     $('#' + noteId).textContent = availableGroups.length + ' groups loaded.';
   } catch(e) { $('#' + noteId).textContent = e.message; }
 }
+$('#auto-reply-percentage').addEventListener('input', e => { $('#auto-reply-percentage-value').textContent = e.target.value + '%'; });
+$('#save-auto-reply-settings').addEventListener('click', async () => {
+  const percentage = Number($('#auto-reply-percentage').value);
+  const note = $('#auto-reply-settings-note');
+  note.textContent = 'Saving…';
+  try {
+    const r = await fetch('/api/auto-reply-settings', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({percentage})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Could not save reply percentage.');
+    note.textContent = percentage === 0 ? 'Saved. Automatic replies are disabled by percentage.' : 'Saved. Percentage applies only after the AI eligibility filter.';
+  } catch (e) { note.textContent = e.message; }
+});
 $('#load-posting-groups').addEventListener('click', () => loadGroupsFor('posting-group-list','posting-groups-note'));
 $('#load-reply-groups').addEventListener('click', () => loadGroupsFor('autoreply-group-list','reply-groups-note'));
 async function saveGroupSelection(kind) {
