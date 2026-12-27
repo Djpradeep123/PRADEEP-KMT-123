@@ -149,7 +149,7 @@ app.post('/api/library/manual', (req, res) => {
 
 
 app.get('/api/content/library', (_req, res) => {
-  res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status }) => ({ id, caption, status })) });
+  res.json({ total: contentLibrary.length, items: contentLibrary.map(({ id, caption, status, sentGroups }) => ({ id, caption, status, sentGroups })) });
 });
 app.delete('/api/content/library', (_req, res) => {
   let removed = 0;
@@ -207,6 +207,62 @@ app.post('/api/content/ocr', async (_req, res) => {
   writeContentLibrary(contentLibrary);
   res.json({ok:true,processed,failed,pending:contentLibrary.filter(x=>x.status==='pending').length,total:contentLibrary.length});
 });
+
+let contentPostingBusy = false;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function runContentPostingCycle() {
+  if (contentPostingBusy || !settings.modes.content || !waStatus.connected || !waSocket) return;
+  const groups = Array.isArray(settings.postingGroups) ? settings.postingGroups : [];
+  if (!groups.length) return;
+  const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status));
+  if (!item) return;
+  contentPostingBusy = true;
+  try {
+    if (!item.caption) {
+      const geminiKey = settings.apiKeys.find(key => String(key.provider).toLowerCase().includes('gemini') && key.secret);
+      if (!geminiKey) throw new Error('API Manager में Gemini key नहीं मिली। Content posting रुकी हुई है।');
+      const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
+      const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
+      const prompt = 'Transcribe only the text visibly written in this image, exactly as written. Preserve original language, spelling, punctuation, line breaks and emojis. Do not translate, rewrite, correct, summarize, invent or add text. If no readable text, return exactly [NO_TEXT]. Return only transcription.';
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
+      if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
+      item.caption = extracted;
+    }
+    item.status = 'sending';
+    item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
+    writeContentLibrary(contentLibrary);
+    const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
+    const caption = [item.caption, settings.watermark].filter(Boolean).join('\n\n');
+    for (const groupId of groups) {
+      if (item.sentGroups.includes(groupId)) continue;
+      if (!settings.modes.content || !waStatus.connected || !waSocket) break;
+      await waSocket.sendMessage(groupId, { image: imageBuffer, caption });
+      item.sentGroups.push(groupId);
+      writeContentLibrary(contentLibrary);
+      const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
+      if (gap) await sleep(gap * 1000);
+    }
+    if (groups.every(id => item.sentGroups.includes(id))) {
+      item.status = 'posted';
+      item.postedAt = new Date().toISOString();
+      console.log('[Content] Photo posted to all selected groups.');
+    } else {
+      item.status = 'ready';
+    }
+    writeContentLibrary(contentLibrary);
+  } catch (error) {
+    item.status = 'error';
+    item.error = String(error.message || 'Content posting failed').slice(0, 300);
+    writeContentLibrary(contentLibrary);
+    console.error('[Content] Posting failed:', item.error);
+  } finally { contentPostingBusy = false; }
+}
 
 app.get('/api/whatsapp/groups', async (_req, res) => {
   if (!waStatus.connected || !waSocket) return res.status(409).json({ error: 'Connect WhatsApp first to load your groups.' });
@@ -309,7 +365,12 @@ app.patch('/api/modes/:mode', (req, res) => {
   if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
     return res.status(400).json({ error: 'Invalid mode or enabled value.' });
   }
+  const wasEnabled = !!settings.modes[mode];
   settings.modes[mode] = req.body.enabled;
+  if (mode === 'content' && req.body.enabled && !wasEnabled) {
+    for (const item of contentLibrary) if (item.status === 'error') item.status = item.caption ? 'ready' : 'pending';
+    writeContentLibrary(contentLibrary);
+  }
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ ok: true, mode, enabled: settings.modes[mode] });
@@ -595,4 +656,5 @@ app.post('/api/whatsapp/disconnect', async (_req, res) => {
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
   restoreWhatsAppSession();
+  setInterval(runContentPostingCycle, 3000);
 });
