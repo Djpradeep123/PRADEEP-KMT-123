@@ -266,6 +266,17 @@ $('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-c
 
 
 let availableGroups = [];
+window.funSettingsGroup = '';
+function renderFunGroupOptions(){const select=$('#fun-group');if(!select)return;const current=window.funSettingsGroup||select.value||'';select.replaceChildren();const first=document.createElement('option');first.value='';first.textContent=availableGroups.length?'Choose one WhatsApp group':'Load WhatsApp groups first';select.append(first);for(const group of availableGroups){const option=document.createElement('option');option.value=group.id;option.textContent=group.name;select.append(option);}select.value=availableGroups.some(group=>group.id===current)?current:'';if(current&&!select.value)$('#fun-group-note').textContent='Saved Fun group is not in the cached list. Tap Load Groups in Group Management.';}
+async function loadFunStatus(){try{const r=await fetch('/api/fun',{cache:'no-store'});const d=await r.json();window.funSettingsGroup=d.group||'';$('#fun-photo-note').textContent=d.photo?'Photo saved: '+d.photo.name:'No Fun photo uploaded.';$('#fun-text-note').textContent=(d.pending||0)+' pending · '+(d.posted||0)+' posted · '+(d.total||0)+' total';renderFunGroupOptions();}catch{}}
+async function uploadFunPhoto(file){if(!file)return;const form=new FormData();form.append('photo',file,file.name);$('#fun-photo-note').textContent='Uploading photo…';try{const r=await fetch('/api/fun/photo',{method:'POST',body:form});const d=await r.json();if(!r.ok)throw new Error(d.error||'Photo upload failed');$('#fun-photo-note').textContent='Photo saved: '+d.photo.name;showToast('Fun photo saved.');}catch(e){$('#fun-photo-note').textContent=e.message;}}
+$('#fun-photo').addEventListener('change',async e=>{await uploadFunPhoto(e.target.files[0]);e.target.value='';});
+$('#clear-fun-photo').addEventListener('click',async()=>{if(!await showConfirm({title:'Remove Fun photo?',message:'The saved Fun photo will be removed. Your Shayari / jokes list will remain.',confirmText:'Remove photo',danger:true}))return;try{const r=await fetch('/api/fun/photo',{method:'DELETE'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not remove photo');await loadFunStatus();}catch(e){showToast(e.message,'error');}});
+async function addFunTexts(value){const items=parseManualTextItems(value);if(!items.length)throw new Error('Paste or import Shayari / jokes first.');const r=await fetch('/api/fun/texts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save Fun texts');await loadFunStatus();return d;}
+$('#fun-import-text').addEventListener('click',async()=>{try{const d=await addFunTexts($('#fun-text-paste').value);$('#fun-text-paste').value='';$('#fun-text-note').textContent=d.added+' added · '+d.duplicates+' duplicates skipped · '+d.pending+' pending';}catch(e){$('#fun-text-note').textContent=e.message;}});
+$('#fun-text-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{const d=await addFunTexts(await file.text());$('#fun-text-note').textContent=d.added+' added · '+d.duplicates+' duplicates skipped · '+d.pending+' pending';}catch(error){$('#fun-text-note').textContent=error.message;}e.target.value='';});
+$('#fun-clear-texts').addEventListener('click',async()=>{if(!await showConfirm({title:'Clear Fun Shayari / Jokes?',message:'All Fun text items, including pending and posted entries, will be removed. Your Fun photo will remain.',confirmText:'Clear texts',danger:true}))return;try{const r=await fetch('/api/fun/texts',{method:'DELETE'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not clear Fun texts');await loadFunStatus();}catch(e){showToast(e.message,'error');}});
+$('#save-fun-group').addEventListener('click',async()=>{const group=$('#fun-group').value;if(!group){$('#fun-group-note').textContent='Choose one group first.';return;}try{const r=await fetch('/api/fun/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({group})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save Fun group');window.funSettingsGroup=d.group;$('#fun-group-note').textContent='Fun group saved.';showToast('Fun group saved.');}catch(e){$('#fun-group-note').textContent=e.message;}});
 function renderOneGroupList(target, selected) {
   const root = $('#' + target); root.replaceChildren();
   if (!availableGroups.length) { root.textContent = 'No groups loaded.'; return; }
@@ -281,14 +292,14 @@ function renderSavedGroups(){
  const saved=window.savedGroupSettings||{postingGroups:[],autoReplyGroups:[]};
  if(!Array.isArray(window.cachedGroups)||!window.cachedGroups.length)return;
  renderOneGroupList('posting-group-list',saved.postingGroups);
- renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
+ renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);\n  renderFunGroupOptions();
  $('#posting-groups-note').textContent=saved.postingGroups.length+' selected groups restored · Load Groups only for new groups.';
  $('#reply-groups-note').textContent=saved.autoReplyGroups.length+' selected groups restored · Load Groups only for new groups.';
 }
 async function restoreSavedGroups(){
  try{
   const r=await fetch('/api/groups/saved',{cache:'no-store'});const d=await r.json();
-  window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;
+  window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;renderFunGroupOptions();
   window.savedGroupSettings={postingGroups:d.postingGroups||[],autoReplyGroups:d.autoReplyGroups||[]};renderSavedGroups();
   const selected=[...window.savedGroupSettings.postingGroups,...window.savedGroupSettings.autoReplyGroups];
   const missing=selected.some(id=>!window.cachedGroups.some(group=>group.id===id));
@@ -501,6 +512,7 @@ renderApiKeys();
 loadManualLibrary();
 loadMediaCount();
 loadContentCount();
+loadFunStatus();
 restoreSavedGroups();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
