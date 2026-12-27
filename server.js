@@ -77,7 +77,7 @@ app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAg
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, autoReplyPercentage: 50,
+  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
@@ -93,7 +93,20 @@ function readSettings() {
 }
 
 function writeSettings(next) {
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.mkdirSync(DATA_DIR, {recursive:true});
+  // Keep the newest saved gap if another server process has an older in-memory settings snapshot.
+  try {
+    const disk = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const diskGapAt = Date.parse(disk.postingGapUpdatedAt || '') || 0;
+    const nextGapAt = Date.parse(next.postingGapUpdatedAt || '') || 0;
+    if (diskGapAt > nextGapAt) {
+      next.postingGapSeconds = Number(disk.postingGapSeconds) || 0;
+      next.postingGapUpdatedAt = disk.postingGapUpdatedAt;
+    }
+  } catch {}
+  const tempFile = SETTINGS_FILE + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tempFile, JSON.stringify(next, null, 2), {mode:0o600});
+  fs.renameSync(tempFile, SETTINGS_FILE);
 }
 
 let settings = readSettings();
@@ -723,9 +736,14 @@ app.put('/api/posting-gap', (req,res) => {
   const gap = Number(req.body?.postingGapSeconds);
   if (!Number.isInteger(gap) || gap < 0 || gap > 20) return res.status(400).json({error:'Posting gap must be between 0 and 20 seconds.'});
   settings.postingGapSeconds = gap;
-  settings.updatedAt = new Date().toISOString();
+  settings.postingGapUpdatedAt = new Date().toISOString();
+  settings.updatedAt = settings.postingGapUpdatedAt;
   writeSettings(settings);
-  res.json({ok:true,postingGapSeconds:settings.postingGapSeconds});
+  // Read back the committed value so the UI never reports an unsaved slider value.
+  const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+  settings.postingGapSeconds = Number(saved.postingGapSeconds) || 0;
+  settings.postingGapUpdatedAt = saved.postingGapUpdatedAt || settings.postingGapUpdatedAt;
+  res.json({ok:true,postingGapSeconds:settings.postingGapSeconds,savedAt:settings.postingGapUpdatedAt});
 });
 
 app.put('/api/group-settings', (req, res) => {
@@ -784,7 +802,18 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
 
 app.get('/api/settings', (_req, res) => {
+  // Reload the latest gap from disk on every dashboard refresh, including after PM2 restarts.
+  try {
+    const disk = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const diskGapAt = Date.parse(disk.postingGapUpdatedAt || '') || 0;
+    const memoryGapAt = Date.parse(settings.postingGapUpdatedAt || '') || 0;
+    if (diskGapAt >= memoryGapAt && Number.isInteger(Number(disk.postingGapSeconds)) && Number(disk.postingGapSeconds) >= 0 && Number(disk.postingGapSeconds) <= 20) {
+      settings.postingGapSeconds = Number(disk.postingGapSeconds);
+      settings.postingGapUpdatedAt = disk.postingGapUpdatedAt || null;
+    }
+  } catch {}
   const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
+  res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
   res.json(safe);
 });
 
