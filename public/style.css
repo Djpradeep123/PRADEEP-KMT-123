@@ -179,3 +179,10 @@ body.modal-open{overflow:hidden}
 .group-count-pair span{display:block;font-size:9px;letter-spacing:.08em;color:var(--muted);font-weight:800}
 
 .api-health-home{margin:12px 0 14px}.api-health-home .group-count-pair{max-width:360px}.api-health-home .group-count-pair .tool-number{font-size:25px}.api-health-home .secondary-button{margin-top:5px}
+
+/* Pairing page state and compact controls */
+#disconnect-wa[hidden]{display:none!important}
+#request-code:disabled{opacity:.65;cursor:wait}
+.pairing-panel .field-row{margin:12px 0 16px}
+.pairing-panel #pair-message{overflow-wrap:anywhere;line-height:1.5;margin:14px 0 0}
+.pairing-panel .danger-button{margin-top:18px}
