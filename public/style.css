@@ -177,3 +177,5 @@ body.modal-open{overflow:hidden}
 .group-count-pair>div{min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:#101923}
 .group-count-pair .tool-number{margin:0 0 3px}
 .group-count-pair span{display:block;font-size:9px;letter-spacing:.08em;color:var(--muted);font-weight:800}
+
+.api-health-home{margin:12px 0 14px}.api-health-home .group-count-pair{max-width:360px}.api-health-home .group-count-pair .tool-number{font-size:25px}.api-health-home .secondary-button{margin-top:5px}
