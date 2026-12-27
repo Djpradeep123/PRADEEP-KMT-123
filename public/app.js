@@ -61,7 +61,6 @@ async function loadSettings() {
       updateModeStatus(mode, !!enabled);
     }
     $('#watermark-text').value = data.watermark || '';
-    if ($('#content-watermark')) $('#content-watermark').value = data.contentWatermark || '';
     $('#watermark-preview').textContent = data.watermark || 'Your watermark';
     $('#posting-gap').value = data.postingGapSeconds ?? 0;
     $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
@@ -219,22 +218,28 @@ async function loadManualLibrary() {
   } catch {}
 }
 async function loadContentCount() {
-  try { const r = await fetch('/api/content/library', { cache: 'no-store' }); const d = await r.json(); $('#content-count-note').textContent = d.total + ' content photos processed'; $('#content-photo-count').textContent = d.total; } catch {}
+  try { const r = await fetch('/api/content/library', { cache:'no-store' }); const d = await r.json(); $('#content-count-note').textContent = d.total + ' saved photos · ' + (d.items || []).filter(x => x.status === 'pending').length + ' awaiting AI text reading'; $('#content-photo-count').textContent = d.total; } catch {}
 }
 $('#content-photos').addEventListener('change', async (e) => {
   const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
   if (!files.length) return;
   const form = new FormData(); files.forEach(file => form.append('photos', file, file.name));
-  $('#content-count-note').textContent = 'AI is reading text from ' + files.length + ' photo(s)…';
+  $('#content-count-note').textContent = 'Saving ' + files.length + ' photo(s)…';
   try {
-    const r = await fetch('/api/content/upload', { method: 'POST', body: form });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error || 'Content OCR failed.');
-    $('#content-count-note').textContent = d.added + ' added · ' + d.duplicates + ' duplicates skipped · ' + d.failed.length + ' failed · ' + d.total + ' total';
+    const r = await fetch('/api/content/upload', {method:'POST',body:form}); const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Upload failed.');
     await loadContentCount();
-    if (d.failed.length) showToast(d.failed[0].error, 'error');
+    showToast(d.added + ' photos saved · ' + d.duplicates + ' duplicates skipped.');
   } catch (error) { $('#content-count-note').textContent = error.message; }
   e.target.value = '';
+});
+$('#process-content-ocr').addEventListener('click', async () => {
+  $('#content-count-note').textContent = 'AI is reading saved photos…';
+  try {
+    const r = await fetch('/api/content/ocr', {method:'POST'}); const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'OCR failed.');
+    await loadContentCount(); showToast(d.processed + ' photos read · ' + d.failed + ' failed.');
+  } catch (error) { $('#content-count-note').textContent = error.message; showToast(error.message,'error'); }
 });
 $('#clear-content-files').addEventListener('click', async () => {
   const r0 = await fetch('/api/content/library'); const d0 = await r0.json();
@@ -242,11 +247,6 @@ $('#clear-content-files').addEventListener('click', async () => {
   if (!await showConfirm({title:'Clear Content photos?',message:'This permanently removes all Content photos and their extracted captions. Manual Shayari/Jokes and the shared photo library will remain untouched.',confirmText:'Clear Content',danger:true})) return;
   try { const r = await fetch('/api/content/library', { method:'DELETE' }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Clear failed'); await loadContentCount(); showToast(d.removed + ' Content photos cleared.'); }
   catch (error) { showToast(error.message, 'error'); }
-});
-$('#save-content-watermark').addEventListener('click', async () => {
-  const text = $('#content-watermark').value.trim();
-  try { const r = await fetch('/api/content/watermark', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text}) }); const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Save failed'); $('#content-watermark-note').textContent = 'Content watermark saved.'; }
-  catch (error) { $('#content-watermark-note').textContent = error.message; }
 });
 $('#clear-media-files').addEventListener('click', () => {
   if (!$('#media-files').files.length) { $('#media-info').textContent = 'No media selected.'; return; }
