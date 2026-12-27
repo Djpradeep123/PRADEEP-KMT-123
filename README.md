@@ -27,3 +27,5 @@ A separate WhatsApp posting dashboard project.
 This is the initial dashboard and backend foundation, not a completed posting bot. Persistent photo/video uploads, shared media-library management, WhatsApp group discovery/selection, actual posting queues/workers, OCR, AI provider integration, encrypted API-key storage and verification, live quota/error monitoring, and cleanup after confirmed delivery still need implementation and testing. The mode switches currently save preferences only; they do not send posts yet.
 
 Keep `.sessions/` and `.env` private. Never share pairing codes or session files.
+
+> **Deployment warning:** Do not expose this starter server to the public internet yet. Dashboard authentication, authorization, request protection, secure session handling, and production secret management must be added and tested before hosting it publicly.
