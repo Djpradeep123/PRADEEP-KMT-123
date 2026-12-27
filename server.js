@@ -76,7 +76,7 @@ app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAg
 
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
-  modeStopReasons: {}
+  modeStopReasons: {},
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
