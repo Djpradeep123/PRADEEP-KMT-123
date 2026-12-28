@@ -319,6 +319,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
 function getIncomingMessageText(message) {
