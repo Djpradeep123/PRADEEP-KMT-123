@@ -1238,7 +1238,8 @@ async function generateGeminiWithFailover(requestBody, operation = 'Gemini reque
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody)
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(30000)
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -1266,7 +1267,8 @@ async function verifyProviderKey(provider, secret) {
   if (name.includes('gemini')) {
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(secret), {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
+      body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}}),
+      signal:AbortSignal.timeout(15000)
     });
     const data = await response.json();
     if (!response.ok) throw makeProviderError(data, 'Gemini verification failed.');
@@ -1274,7 +1276,7 @@ async function verifyProviderKey(provider, secret) {
     return 'active';
   }
   if (name.includes('openai')) {
-    const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret}});
+    const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret},signal:AbortSignal.timeout(15000)});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || 'OpenAI verification failed.');
     return 'active';
