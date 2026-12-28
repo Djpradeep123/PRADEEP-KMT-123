@@ -65,9 +65,9 @@ const tempDiskStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
   filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
 });
-const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
-const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\\/(jpeg|png|webp|gif)|video\\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
-const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
+const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
+const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
 const removeTempFiles = files => {
   for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
 };
