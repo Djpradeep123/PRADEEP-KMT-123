@@ -26,7 +26,7 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><small>WHATSAPP AUTOMATION</small><h1 id="page-title">Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="wa-top-status">WhatsApp disconnected</span></div></header>
+      <header class="topbar"><div><small>WHATSAPP AUTOMATION</small><h1 id="page-title">Overview</h1></div><div class="top-actions"><button type="button" class="secondary-button" id="open-font-manager">L · Font Manager</button><div class="top-status"><span class="status-dot"></span><span id="wa-top-status">WhatsApp disconnected</span></div></div></header>
 
       <section class="page active" id="page-overview">
         <div class="welcome wa-profile"><div class="wa-avatar-wrap"><img id="wa-profile-pic" alt="WhatsApp profile picture" hidden><div class="wa-avatar-fallback" id="wa-profile-fallback">WA</div></div><div class="wa-profile-info"><p class="eyebrow">WHATSAPP ACCOUNT PROFILE</p><h2 id="wa-profile-name">Not connected</h2><p class="wa-number-line" id="wa-profile-number">Connect WhatsApp to view account details.</p><div class="wa-profile-meta"><span id="wa-profile-state" class="wa-account-state">● DISCONNECTED</span><span id="wa-profile-type">Personal / Business</span></div></div><div class="wa-profile-badge">✓</div></div>
@@ -98,6 +98,20 @@
       <div class="app-modal-actions"><button type="button" class="modal-button modal-secondary" id="app-confirm-cancel">Cancel</button><button type="button" class="modal-button modal-primary" id="app-confirm-ok">Continue</button></div>
     </section>
   </div>
+  
+  <div class="font-modal-backdrop" id="font-manager-modal" hidden role="presentation">
+    <section class="font-modal" role="dialog" aria-modal="true" aria-labelledby="font-manager-title">
+      <div class="font-modal-head"><div><span class="eyebrow">CUSTOM TEXT STYLING</span><h2 id="font-manager-title">L · Custom Font Manager</h2><p class="muted small">Font aur internal formatting alag save honge. Existing B/I/M/F/Q/H/N commands par iska control nahi hoga.</p></div><button type="button" class="secondary-button" id="close-font-manager">Close</button></div>
+      <label class="font-enable"><input type="checkbox" id="font-manager-enabled"> Enable selected custom font</label>
+      <div class="font-grid" id="font-manager-options">
+        <label class="font-option"><input type="radio" name="custom-font" value="1" checked><span class="font-option-title">Font 01 · Royal Symbols</span><span class="font-sample">●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●</span></label><label class="font-option"><input type="radio" name="custom-font" value="2" ><span class="font-option-title">Font 02 · Decorative Mix</span><span class="font-sample">(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔</span></label><label class="font-option"><input type="radio" name="custom-font" value="3" ><span class="font-option-title">Font 03 · Bold Stylish</span><span class="font-sample">[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]</span></label><label class="font-option"><input type="radio" name="custom-font" value="4" ><span class="font-option-title">Font 04 · Royal Decorative</span><span class="font-sample">𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥</span></label><label class="font-option"><input type="radio" name="custom-font" value="5" ><span class="font-option-title">Font 05 · Elegant Symbols</span><span class="font-sample">*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*</span></label><label class="font-option"><input type="radio" name="custom-font" value="6" ><span class="font-option-title">Font 06 · Soft Spaced</span><span class="font-sample">🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣</span></label>
+      </div>
+      <div class="font-format-box"><strong>Font ke saath internal formatting</strong><div class="font-format-grid"><label><input type="checkbox" value="B" class="font-format-choice"> B · Bold</label><label><input type="checkbox" value="I" class="font-format-choice"> I · Italic</label><label><input type="checkbox" value="M" class="font-format-choice"> M · Monospace</label><label><input type="checkbox" value="F" class="font-format-choice"> F · Inline Frame</label><label><input type="checkbox" value="Q" class="font-format-choice"> Q · Quote + Highlight</label><label><input type="checkbox" value="H" class="font-format-choice"> H · Smart Highlight</label><label><input type="checkbox" value="N" class="font-format-choice"> N · Single Line Frame</label></div></div>
+      <p class="small muted" id="font-manager-note">Settings save karne par future generated replies/captions par apply hongi.</p>
+      <div class="font-modal-actions"><button type="button" class="primary-button" id="save-font-manager">Save Font Settings</button></div>
+    </section>
+  </div>
+
   <div class="app-toast" id="app-toast" hidden role="status" aria-live="polite"></div>
   <script src="/app.js?v=20261228-full-audit"></script>
 </body>
