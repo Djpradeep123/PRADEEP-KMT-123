@@ -63,9 +63,12 @@ function updateApiHealth(data) {
   $('#home-api-problem').textContent = problem;
   $('#home-api-percent').textContent = pct + '%';
   const state = $('#home-api-state');
-  state.textContent = total ? (problem ? 'CHECK REQUIRED' : (active ? 'MONITORED' : 'UNVERIFIED')) : 'NOT CONFIGURED';
-  state.className = 'pill ' + (problem ? 'off' : (active ? 'on' : 'off'));
-  $('#home-api-note').textContent = total
+  if (state) {
+    state.textContent = total ? (problem ? 'CHECK REQUIRED' : (active ? 'MONITORED' : 'UNVERIFIED')) : 'NOT CONFIGURED';
+    state.className = 'pill ' + (problem ? 'off' : (active ? 'on' : 'off'));
+  }
+  const note = $('#home-api-note');
+  if (note) note.textContent = total
     ? total + ' key(s) registered · ' + active + ' active · ' + problem + ' need attention. Live checks depend on provider verification being connected.'
     : 'No API keys are registered. Provider verification and live quota monitoring are not connected yet.';
 }
@@ -84,8 +87,8 @@ async function loadSettings() {
       updateModeStatus(mode, !!enabled);
     }
     $('#watermark-text').value = data.watermark || '';
-    $('#posting-gap').value = data.postingGapSeconds ?? 0;
-    $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
+    if ($('#posting-gap')) $('#posting-gap').value = data.postingGapSeconds ?? 0;
+    if ($('#gap-value')) $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
     $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 50;
     $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 50) + '%';
@@ -394,7 +397,6 @@ async function saveGroupSelection(kind) {
   const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
   const postingGroups = isPosting ? selected : saved.postingGroups;
   const autoReplyGroups = isPosting ? saved.autoReplyGroups : selected;
-  const gap = Number($('#posting-gap').value || 0);
   try {
     const r = await fetch('/api/group-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({postingGroups,autoReplyGroups})});
     const data = await r.json(); if(!r.ok) throw new Error(data.error || 'Save failed');
