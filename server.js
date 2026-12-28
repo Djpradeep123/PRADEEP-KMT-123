@@ -1153,7 +1153,7 @@ async function runMediaPostingCycle(){
   // When L Font is ON, its selected font/format is the exclusive active style,
   // so apply it to Media captions too instead of bypassing the L Font pipeline.
   const rawWatermark=String(settings.watermark||'');
-  const caption=applyPostingStyle(rawWatermark, settings.postFormat);
+  const caption=rawWatermark;
   const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption}:{image:buffer,mimetype:item.mime,caption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
   if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
