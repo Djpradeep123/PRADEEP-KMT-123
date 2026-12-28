@@ -476,47 +476,38 @@ function isBotPrivateInfoRequest(text) {
 }
 const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से बात कीजिए।';
 
-// Add a meaning-matched emoji after each pair of words in AI-created text.
-// Existing emojis are preserved; this formatter never touches the watermark.
+// Add at most one meaning-matched emoji per line to posting captions.
+// Auto Reply deliberately does not use this helper.
+const usedPostingEmojis = new Set();
+const POSTING_EMOJI_RULES = [
+  { pattern: /हँस|हंस|मज़ाक|मजाक|जोक|चुटकुल|funny|laugh|joke|smile|हंसी|खुशी|मुस्कान/iu, emojis: ['😄','🤭','😹','😂','😆','😁','🤣'] },
+  { pattern: /प्यार|मोहब्बत|दिल|इश्क|प्रेम|love|heart|romance|याद|जुदाई|साथ/iu, emojis: ['💗','💞','💕','💘','🩷','❤️','💝'] },
+  { pattern: /फूल|खुशबू|गुलाब|सुंदर|beauty|flower|बगीचा|प्रकृति|हरियाली|पेड़|पत्ते|nature|green/iu, emojis: ['🌷','🌻','🌼','🍀','🌿','🪴','🌺'] },
+  { pattern: /बारिश|बादल|मौसम|हवा|चाँद|चांद|रात|आसमान|rain|moon|sky|सूरज|धूप/iu, emojis: ['🌦️','🌙','🌌','🌤️','🌠','☀️','⛅'] },
+  { pattern: /दोस्ती|दोस्त|यार|friend|भाई|बहन|रिश्ता|परिवार/iu, emojis: ['🫶','🤝','🪢','🧩','🧸','🪁','🧡'] },
+  { pattern: /दर्द|आँसू|आंसू|तन्हा|अकेल|जुदाई|sad|pain|lonely|उदास|तकलीफ/iu, emojis: ['🥀','🌧️','🕯️','🪽','🪷','🌫️','🌙'] },
+  { pattern: /ज़िंदगी|जिंदगी|वक़्त|वक्त|life|time|सपना|ख़्वाब|ख्वाब|dream|उम्मीद|हौसला/iu, emojis: ['🦋','⏳','🧭','🪄','🔆','🌱','🪐'] },
+  { pattern: /संगीत|गाना|धुन|आवाज़|आवाज|music|song|नाच|dance/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','💃'] },
+  { pattern: /जीत|कामयाबी|success|happy|congrat|बधाई|जश्न|celebrat|मेहनत|लक्ष्य/iu, emojis: ['🏆','🎊','🎈','🥳','🎉','🏅','🌟'] },
+  { pattern: /आग|जोश|ऊर्जा|energy|fire|power|हिम्मत|साहस|ताकत/iu, emojis: ['⚡','🚀','🛡️','🧗','🦾','🔱','💥'] },
+  { pattern: /किताब|पढ़ाई|ज्ञान|सीख|study|book|learn|exam|शिक्षा/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
+  { pattern: /सफर|यात्रा|मंजिल|रास्ता|travel|journey|trip|road/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
+  { pattern: /चाय|कॉफी|खाना|भोजन|स्वाद|tea|coffee|food|नाश्ता/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
+  { pattern: /फोटो|तस्वीर|चित्र|नजारा|दृश्य|photo|picture|camera|video|image/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] }
+];
 function applyAiEmojiCadence(value) {
-  const emojiFor = (text, index) => {
-    const t = String(text || '').toLowerCase();
-    const rules = [
-      [/हँस|हंस|मज़ाक|मजाक|जोक|चुटकुल|funny|laugh|joke|smile|हंसी/, '😂'],
-      [/प्यार|मोहब्बत|दिल|इश्क|प्रेम|love|heart|romance/, '❤️'],
-      [/फूल|खुशबू|गुलाब|मुस्कान|सुंदर|beauty|flower/, '🌸'],
-      [/याद|बीते|पुराने दिन|सपने|ख़्वाब|ख्वाब|dream|memory/, '✨'],
-      [/बारिश|बादल|मौसम|हवा|चाँद|चांद|रात|आसमान|rain|moon|sky/, '🌙'],
-      [/पेड़|पेड|पत्ते|हरियाली|प्रकृति|फूल|nature|green|leaf/, '🌿'],
-      [/दोस्ती|यार|साथ|दोस्त|friend/, '🤝'],
-      [/खुशी|खुश|जश्न|जीत|कामयाबी|success|happy|congrat/, '🥳'],
-      [/दर्द|आँसू|आंसू|तन्हा|अकेल|जुदाई|sad|pain|lonely/, '🥀'],
-      [/ज़िंदगी|जिंदगी|वक़्त|वक्त|जिंदगी|life|time/, '⏳'],
-      [/संगीत|गाना|धुन|आवाज़|आवाज|music|song/, '🎶'],
-      [/आग|जोश|ऊर्जा|energy|fire|power/, '🔥']
-    ];
-    return (rules.find(([pattern]) => pattern.test(t)) || [null, index % 2 ? '✨' : '💫'])[1];
-  };
-  return String(value || '').split('\n').map((line, lineIndex) => {
-    const parts = line.split(/(\s+)/u);
-    let wordCount = 0;
-    let pairWords = [];
-    let emojiIndex = lineIndex;
-    return parts.map((part, partIndex) => {
-      if (!part || /^\s+$/u.test(part) || !/[\p{L}\p{N}]/u.test(part)) return part;
-      wordCount++;
-      pairWords.push(part);
-      if (wordCount % 2 !== 0) return part;
-      const pairText = pairWords.join(' ');
-      pairWords = [];
-      // Preserve an emoji the model already placed immediately after this pair.
-      const nextVisible = parts.slice(partIndex + 1).find(value => value && !/^\s+$/u.test(value));
-      if (/\p{Extended_Pictographic}/u.test(part) || (nextVisible && /\p{Extended_Pictographic}/u.test(nextVisible))) return part;
-      return part + ' ' + emojiFor(pairText, emojiIndex++);
-    }).join('');
+  return String(value || '').split('\n').map(line => {
+    const cleanLine = line.trim();
+    if (!cleanLine || /\p{Extended_Pictographic}/u.test(cleanLine)) return line;
+    const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(cleanLine));
+    if (!rule) return line;
+    const available = rule.emojis.filter(emoji => !usedPostingEmojis.has(emoji));
+    if (!available.length) return line;
+    const selected = available[Math.floor(Math.random() * available.length)];
+    usedPostingEmojis.add(selected);
+    return line.replace(/\s+$/u, '') + ' ' + selected;
   }).join('\n');
 }
-
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
