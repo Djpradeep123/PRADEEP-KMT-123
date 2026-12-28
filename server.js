@@ -1026,10 +1026,13 @@ async function runMediaPostingCycle(){
   }
   const file=path.join(MEDIA_DIR,path.basename(item.filename));if(!fs.existsSync(file))throw new Error('Media file missing; queue item retained.');
   const buffer=await fs.promises.readFile(file);
-  // Media mode carries only the watermark; keep it byte-for-byte as saved.
-  // Self Chat/L formatting applies to authored text captions in the other modes,
-  // not to the user's exact watermark (which may contain intentional Unicode).
-  const caption=String(settings.watermark||'');
+  // Keep the saved watermark byte-for-byte when L Font is OFF (legacy behavior).
+  // When L Font is ON, its selected font/format is the exclusive active style,
+  // so apply it to Media captions too instead of bypassing the L Font pipeline.
+  const rawWatermark=String(settings.watermark||'');
+  const caption=settings.fontManager?.enabled===true
+    ? applyPostingStyle(rawWatermark, settings.postFormat)
+    : rawWatermark;
   const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption}:{image:buffer,mimetype:item.mime,caption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
   if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
