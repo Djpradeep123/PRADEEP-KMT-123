@@ -254,13 +254,19 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = (id === '9' || id === '12')
-        ? (insideWord ? (id === '12' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : (lowerMap.get(glyph.toLowerCase()) || glyph)) : (upperMap.get(glyph.toUpperCase()) || glyph))
-        : (insideWord
-            ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
-            : (id === '8'
-                ? (upperMap.get(glyph.toUpperCase()) || glyph)
-                : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph)));
+      const output = (id === '10' || id === '11')
+        ? (glyph === glyph.toUpperCase()
+            ? (upperMap.get(glyph) || lowerMap.get(glyph.toLowerCase()) || glyph)
+            : (lowerMap.get(glyph) || glyph))
+        : (id === '9' || id === '12')
+          ? (insideWord
+              ? (lowerMap.get(glyph.toLowerCase()) || glyph)
+              : (upperMap.get(glyph.toUpperCase()) || glyph))
+          : (insideWord
+              ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
+              : (id === '8'
+                  ? (upperMap.get(glyph.toUpperCase()) || glyph)
+                  : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph)));
       insideWord = true;
       return output;
     }
@@ -284,7 +290,7 @@ function applyPostingStyle(text, mode) {
   // the ONE selected font. This final pass also covers AI-generated replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    if (/^[1-9]$/.test(fontId)) {
+    if (/^(?:[1-9]|1[0-2])$/.test(fontId)) {
       let styled = value;
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
