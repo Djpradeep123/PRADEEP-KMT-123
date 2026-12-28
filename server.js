@@ -191,21 +191,28 @@ function applyCustomFont(text, fontId) {
   const savedFonts = Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : [];
   const custom = savedFonts.find(font => String(font.id) === id);
   const value = String(text || '');
+  const splitGlyphs = input => typeof Intl.Segmenter !== 'undefined'
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input || ''))].map(item => item.segment)
+    : Array.from(String(input || ''));
   if (custom && custom.map && typeof custom.map === 'object' && !Array.isArray(custom.map)) {
     const map = custom.map;
-    return [...value].map(ch => typeof map[ch] === 'string' ? map[ch] : ch).join('');
+    // Apply by grapheme cluster so combining marks/variation selectors already
+    // present in generated text are not detached from their base character.
+    return splitGlyphs(value).map(glyph => {
+      if (typeof map[glyph] === 'string') return map[glyph];
+      const normalized = glyph.normalize('NFKD').replace(/\p{M}/gu, '');
+      if (/^[A-Za-z0-9]$/.test(normalized) && typeof map[normalized] === 'string') return map[normalized];
+      return glyph;
+    }).join('');
   }
   const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
   const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
-  const splitGlyphs = value => typeof Intl.Segmenter !== 'undefined'
-    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].map(item => item.segment)
-    : Array.from(String(value || ''));
   const lower = splitGlyphs(lowerText);
   const upper = splitGlyphs(upperText);
   if (lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
-  return [...value].map(ch => upperMap.get(ch) || lowerMap.get(ch) || ch).join('');
+  return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
 }
 function applyPostingStyle(text, mode) {
   const manager = settings.fontManager || {};
