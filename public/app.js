@@ -119,6 +119,7 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
+    $('#font-manager-language').value = fm.language === 'English' ? 'English' : 'Hindi';
     const fontId = /^(?:[1-9]|1[0-2])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
@@ -151,6 +152,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
+      language: $('#font-manager-language').value === 'English' ? 'English' : 'Hindi',
       formats: Array.from(document.querySelectorAll('.font-format-choice:checked'), input => input.value),
     };
     const response = await fetch('/api/font-manager', {
@@ -166,10 +168,11 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const fm = saved.fontManager || {};
     const stable = value => JSON.stringify(value);
     if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
+        fm.language !== payload.language ||
         stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
-      throw new Error('Server did not confirm the selected font and Self Chat formatting settings.');
+      throw new Error('Server did not confirm the selected font, reply language, and formatting settings.');
     }
-    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s).';
+    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.language + ' · ' + payload.formats.length + ' L option(s).';
     showToast('L Font Manager settings saved.', 'success');
   } catch (error) {
     note.textContent = 'Save failed: ' + error.message;
