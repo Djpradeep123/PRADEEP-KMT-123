@@ -159,7 +159,7 @@ function applySelfChatFormat(text, mode) {
   if (mode === 'M') return lines.map(line => line.trim() ? '\x60\x60\x60' + line.trim() + '\x60\x60\x60' : '').join('\n');
   if (mode === 'F') return lines.map(line => line.trim() ? '\x60' + line.trim() + '\x60' : '').join('\n');
   if (mode === 'Q') return lines.map(line => line.trim() ? '> ' + formatImportantWords(line.trim()) : '').join('\n');
-  if (mode === 'N') return '~*-    ‷' + value.replace(/\s+/g, ' ').trim() + '‴    -*~';
+  if (mode === 'N') return '❝ ' + value.replace(/\s+/g, ' ').trim() + ' ❞';
   if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\n');
   return value;
 }
