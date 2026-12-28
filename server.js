@@ -73,6 +73,26 @@ const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 
 const removeTempFiles = files => {
   for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
 };
+
+function hasExpectedFileSignature(buffer, mime) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
+  const type = String(mime || '').toLowerCase();
+  if (type === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (type === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (type === 'image/gif') return buffer.subarray(0, 6).toString('ascii') === 'GIF87a' || buffer.subarray(0, 6).toString('ascii') === 'GIF89a';
+  if (type === 'image/webp') return buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (type === 'image/heic' || type === 'image/heif' || type === 'video/mp4' || type === 'video/3gpp' || type === 'video/quicktime') {
+    if (buffer.subarray(4, 8).toString('ascii') !== 'ftyp') return false;
+    const brand = buffer.subarray(8, 12).toString('ascii');
+    if (type === 'image/heic') return ['heic','heix','hevc','hevx'].includes(brand);
+    if (type === 'image/heif') return ['mif1','msf1'].includes(brand);
+    if (type === 'video/3gpp') return brand.startsWith('3gp');
+    if (type === 'video/quicktime') return brand === 'qt  ';
+    return ['isom','iso2','iso3','iso4','iso5','iso6','mp41','mp42','avc1','M4V '].includes(brand);
+  }
+  if (type === 'video/webm') return buffer.subarray(0, 4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]));
+  return false;
+}
 const photoUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
@@ -734,6 +754,7 @@ app.post('/api/library/manual', (req, res) => {
             continue;
           }
           const buffer = fs.readFileSync(file.path);
+          if (!hasExpectedFileSignature(buffer, file.mimetype)) { rejected.push(file.originalname); fs.rmSync(file.path, { force: true }); continue; }
           const hash = crypto.createHash('sha256').update(buffer).digest('hex');
           if (batchHashes.has(hash)) {
             duplicates.push(file.originalname);
@@ -775,6 +796,8 @@ app.post('/api/fun/photo',(req,res)=>{
      let destination=null;
      const previous=funPhoto;
      try{
+       const signature = await fs.promises.readFile(req.file.path);
+       if (!hasExpectedFileSignature(signature, req.file.mimetype)) throw new Error('The uploaded photo content does not match its file type.');
        const ext=({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif' })[req.file.mimetype]||'.jpg';
        const filename='fun-'+crypto.randomUUID()+ext;
        destination=path.join(FUN_DIR,filename);
@@ -828,6 +851,7 @@ app.post('/api/content/upload', (req, res) => {
     try {
       for (const file of (req.files || [])) {
         const buffer = fs.readFileSync(file.path);
+        if (!hasExpectedFileSignature(buffer, file.mimetype)) { duplicates.push(file.originalname + ' (invalid file type)'); continue; }
         const hash = crypto.createHash('sha256').update(buffer).digest('hex');
         if (batchHashes.has(hash) || contentLibrary.some(item => item.hash === hash)) {
           duplicates.push(file.originalname);
@@ -964,6 +988,7 @@ app.post('/api/media/upload',(req,res)=>{
     try {
       for(const file of req.files||[]){
         const buffer=fs.readFileSync(file.path);
+        if (!hasExpectedFileSignature(buffer, file.mimetype)) { duplicates++; continue; }
         const hash=crypto.createHash('sha256').update(buffer).digest('hex');
         if(seen.has(hash)){duplicates++;continue;} seen.add(hash);
         const ext=path.extname(file.originalname).toLowerCase().slice(0,8)|| (file.mimetype.startsWith('video/')?'.mp4':'.jpg');
