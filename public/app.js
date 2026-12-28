@@ -570,7 +570,7 @@ async function renderApiKeys(){
    const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
    const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
    const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
-   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.label==='ACTIVE'?'CURRENT ACTIVE KEY · '+status.hint:status.hint;
+   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;
    const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
    const actions=document.createElement('div');actions.className='api-key-actions';
    const check=document.createElement('button');check.type='button';check.className='text-button';check.textContent='Check';
@@ -590,11 +590,11 @@ $('#add-api').addEventListener('click', async () => {
   if (!secret) { $('#api-note').textContent = 'API key पेस्ट करें।'; return; }
   try {
     const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret})});
-    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not save API key.');
+    const raw = await r.text(); let d = {}; try { d = raw ? JSON.parse(raw) : {}; } catch { throw new Error('Server ने सही जवाब नहीं दिया। Terminal में server.js का error देखें और npm start से दोबारा चलाएँ।'); } if (!r.ok) throw new Error(d.error || ('Server error ' + r.status));
     $('#api-secret').value = '';
     $('#api-note').textContent = d.key.status==='active' ? 'API key verify हो गई और ACTIVE है।' : (d.key.status==='invalid' ? 'Key सेव है, लेकिन verification में समस्या आई। नीचे status देखें।' : 'Key सेव है, लेकिन automatic verification उपलब्ध नहीं है।');
     await loadSettings(); await renderApiKeys(); showToast(d.key.status==='active'?'API key verified and active.':'API key saved; check its status.');
-  } catch (error) { $('#api-note').textContent = error.message; }
+  } catch (error) { $('#api-note').textContent = error instanceof TypeError ? 'Dashboard server से कनेक्शन नहीं हो पाया। Terminal में npm start चल रहा है या नहीं, जाँचें।' : error.message; }
 });
 
 loadPostingGap();
