@@ -110,6 +110,23 @@ function writeSettings(next) {
 }
 
 let settings = readSettings();
+// Clean only byte-for-byte duplicate provider keys already stored by older dashboard versions.
+// Different keys are never merged or deleted automatically.
+if (Array.isArray(settings.apiKeys)) {
+  const uniqueKeys = [];
+  const seenProviderSecrets = new Set();
+  for (const item of settings.apiKeys) {
+    const identity = String(item.provider || '').trim().toLowerCase() + '\\0' + String(item.secret || '').trim();
+    if (!item.secret || seenProviderSecrets.has(identity)) continue;
+    seenProviderSecrets.add(identity);
+    uniqueKeys.push(item);
+  }
+  if (uniqueKeys.length !== settings.apiKeys.length) {
+    console.warn('[API Manager] Removed ' + (settings.apiKeys.length - uniqueKeys.length) + ' exact duplicate key record(s).');
+    settings.apiKeys = uniqueKeys;
+    writeSettings(settings);
+  }
+}
 settings.modeStopReasons = settings.modeStopReasons || {};
 settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
 let requestedPairingPhone = null;
