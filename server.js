@@ -150,7 +150,7 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.fontManager = {
   enabled: settings.fontManager?.enabled === true,
-  fontId: /^[1-8]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  fontId: /^[1-9]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : []
@@ -214,7 +214,8 @@ const CUSTOM_FONT_ALPHABETS = {
   5: '𝛂𝛃𝛓𝛅𝛆𝛗𝛄𝛈𝛊𝛋𝛌𝛍𝛎𝛐𝛑𝛒𝛓𝛕𝛖𝛗𝛘𝛙𝛚𝛏𝛚𝛇',
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
   7: 'ɑ𝛃ϲᑯᥱғɠɦ𝛊ʝƙʟᴍɴ𝚘ρզʀ𝛓ᴛᴜѵᴡ𝛘ʏ𝛇',
-  8: 'ɑɓƈ∂єғɠнɩʝƙℓмησρզɼƨƭυѵωχყʐ'
+  8: 'ɑɓƈ∂єғɠнɩʝƙℓмησρզɼƨƭυѵωχყʐ',
+  9: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙'
 };
 const CUSTOM_FONT_UPPER = {
   1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
@@ -224,7 +225,8 @@ const CUSTOM_FONT_UPPER = {
   5: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
   7: 'ᗅᗷᑕᗪᗴᖴᘜᕼᓰᒍᛕᒪᗰᑎ〇ᑭႳᖇᔑᎢᑌᐯᗯ᙭ᖻᘔ',
-  8: '🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿'
+  8: '🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿',
+  9: '🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉'
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
@@ -238,7 +240,7 @@ function applyCustomFont(text, fontId) {
   // Font 08 uses one regional-indicator code point per initial. Keep these
   // code points separate; Intl.Segmenter groups adjacent indicators into flags.
   const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
-  if (!/^[1-8]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^[1-9]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   // Apply the selected decorative glyph to the first Latin letter of EVERY word.
@@ -246,11 +248,13 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = insideWord
-        ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
-        : (id === '8'
-            ? (upperMap.get(glyph.toUpperCase()) || glyph)
-            : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph));
+      const output = id === '9'
+        ? (insideWord ? (lowerMap.get(glyph.toLowerCase()) || glyph) : (upperMap.get(glyph.toUpperCase()) || glyph))
+        : (insideWord
+            ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
+            : (id === '8'
+                ? (upperMap.get(glyph.toUpperCase()) || glyph)
+                : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph)));
       insideWord = true;
       return output;
     }
@@ -274,7 +278,7 @@ function applyPostingStyle(text, mode) {
   // the ONE selected font. This final pass also covers AI-generated replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    if (/^[1-8]$/.test(fontId)) {
+    if (/^[1-9]$/.test(fontId)) {
       let styled = value;
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
@@ -1274,8 +1278,8 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^[1-8]$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the eight built-in fonts.' });
+    if (!/^[1-9]$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the nine built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
