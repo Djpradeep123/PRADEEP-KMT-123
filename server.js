@@ -206,7 +206,9 @@ function applyCustomFont(text, fontId) {
     ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input ?? ''))].map(item => item.segment)
     : Array.from(String(input ?? ''));
   const lower = splitGlyphs(lowerText);
-  const upper = splitGlyphs(upperText);
+  // Font 08 uses one regional-indicator code point per initial. Keep these
+  // code points separate; Intl.Segmenter groups adjacent indicators into flags.
+  const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
   if (!/^[1-8]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
@@ -215,7 +217,9 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = insideWord ? glyph : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
+      const output = insideWord
+        ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
+        : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
       insideWord = true;
       return output;
     }
