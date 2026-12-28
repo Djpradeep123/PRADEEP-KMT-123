@@ -1,31 +1,48 @@
 # PRADEEP-KMT-123
 
-A separate WhatsApp posting dashboard project.
+A local WhatsApp posting dashboard built with Node.js, Express and Baileys.
 
-## Dashboard sections
-- **Manual:** shared photo library plus numbered Shayari/jokes TXT import and paste-in content.
-- **AI:** planned AI-generated Shayari or jokes using the same photo library as Manual.
-- **Content:** planned OCR of text already printed on photos; the original image remains unchanged and extracted text is used in the message caption.
-- **Media:** planned photo/video posting.
-- **API Manager:** planned multi-key/provider health checks and safe key storage.
-- **Watermark:** one global text watermark appended at the bottom of captions in all modes. It is not burned into the image or video.
-- **Pairing:** phone-number pairing-code screen using Baileys. Link only an account you own or are explicitly authorized to manage; the account owner must approve linking from their WhatsApp app.
+## Features
 
-## Current foundation
-- Responsive dashboard with separate screens for the sections above.
-- Independent Start/Stop preference switches for Manual, AI, Content, and Media.
-- Server endpoints for health, settings, mode preferences, global watermark, WhatsApp pairing, status, and disconnect.
-- TXT import preview in the browser.
+- **Manual:** shared photo library with Shayari/jokes text queue.
+- **AI:** photo-based caption generation using configured Gemini keys.
+- **Content:** OCR extraction from uploaded photos and posting of extracted text.
+- **Media:** photo and video posting queue.
+- **Fun:** one photo paired with a queue of Shayari/jokes.
+- **Auto Reply:** selected-group message filtering, AI replies, cooldowns and configurable reply percentage.
+- **API Manager:** Gemini/OpenAI key verification and status display.
+- **Groups:** separate posting and Auto Reply group selections.
+- **Watermark and formatting:** saved caption watermark and Self Chat format commands.
+- **WhatsApp:** phone-number pairing, connection status, health indicators and manual recovery after a connection closes.
+
+## Requirements
+
+- Node.js 20 or newer.
+- FFmpeg available on PATH for photo conversion and WhatsApp image thumbnails. Set `FFMPEG_PATH` if FFmpeg is installed elsewhere.
+- A WhatsApp account that you own or are explicitly authorized to manage.
 
 ## Run locally
-1. Install Node.js 20 or newer.
-2. Run `npm install`.
-3. Run `npm start`.
-4. Open `http://localhost:3000`.
 
-## Not complete yet
-This is the initial dashboard and backend foundation, not a completed posting bot. Persistent photo/video uploads, shared media-library management, WhatsApp group discovery/selection, actual posting queues/workers, OCR, AI provider integration, encrypted API-key storage and verification, live quota/error monitoring, and cleanup after confirmed delivery still need implementation and testing. The mode switches currently save preferences only; they do not send posts yet.
+```bash
+npm install
+npm start
+```
 
-Keep `.sessions/` and `.env` private. Never share pairing codes or session files.
+Open `http://127.0.0.1:3000`.
 
-> **Deployment warning:** Do not expose this starter server to the public internet yet. Dashboard authentication, authorization, request protection, secure session handling, and production secret management must be added and tested before hosting it publicly.
+## Checks
+
+Run JavaScript syntax checks with:
+
+```bash
+npm run check
+```
+
+## Data and security notes
+
+- The server binds to `127.0.0.1` and is intended for local use. Do not expose it directly to the public internet.
+- Browser-originated cross-origin state-changing API requests are rejected. This is not a substitute for authentication if the app is ever moved behind a public network interface or reverse proxy.
+- API keys are stored in the local settings file; protect the project directory and device account. Do not commit `.env`, `.sessions/`, session backups, or `data/*.json`.
+- Keep pairing codes and session files private.
+- Baileys is an unofficial WhatsApp Web integration. Connection stability and account enforcement are controlled by WhatsApp; no code can guarantee that an account will never be restricted.
+- Outbound messages are serialized through a shared queue with a configured minimum pacing interval. This is a conservative local setting, not an official WhatsApp safe-send threshold.
