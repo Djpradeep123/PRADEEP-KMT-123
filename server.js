@@ -271,6 +271,25 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
   }
   throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
 }
+// Serialize all outbound WhatsApp messages and keep a conservative minimum gap.
+let outgoingWhatsAppQueue = Promise.resolve();
+let lastWhatsAppSendAt = 0;
+const MIN_WHATSAPP_SEND_GAP_MS = 3000;
+function sendWhatsAppMessage(sock, ...args) {
+  const task = outgoingWhatsAppQueue.then(async () => {
+    const waitMs = Math.max(0, MIN_WHATSAPP_SEND_GAP_MS - (Date.now() - lastWhatsAppSendAt));
+    if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    if (!sock || sock !== waSocket || !waStatus.connected) {
+      throw new Error('WhatsApp is not connected; message was not sent.');
+    }
+    const result = await sock.sendMessage(...args);
+    lastWhatsAppSendAt = Date.now();
+    return result;
+  });
+  outgoingWhatsAppQueue = task.catch(() => {});
+  return task;
+}
+
 async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
@@ -341,7 +360,7 @@ async function handleAutoReplyMessage(sock, message) {
     }
     const reply = settings.postFormat ? applySelfChatFormat(rawReply, settings.postFormat) : rawReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
-    await sock.sendMessage(groupId, { text: reply }, { quoted: message });
+    await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
     autoReplyLastSent.set(cooldownKey, Date.now());
     waHealth.sendSuccess++; waHealth.lastActivity = new Date().toISOString();
     addBotEvent('REPLY SENT', 'AI reply sent successfully in selected group.');
@@ -369,7 +388,7 @@ async function handleSelfChatFormatCommand(sock, message) {
   const sample = 'कुछ यादें दिल के बहुत करीब होती हैं।';
   const preview = applySelfChatFormat(sample, mode);
   const reply = '👑 *PRADEEP KMT • FORMAT ON*\n✅ *ACTIVE: ' + mode + ' — ' + FORMAT_LABELS[mode] + '*\n\n' + preview + '\n\nयह Formatting Style सेव हो गई है और Content Live Posting में लागू होगी।';
-  await sock.sendMessage(key.remoteJid, { text: reply }, { quoted: message });
+  await sendWhatsAppMessage(sock, key.remoteJid, { text: reply }, { quoted: message });
   console.log('[Format] Self Chat style changed:', mode);
   return true;
 }
@@ -625,7 +644,7 @@ async function runContentPostingCycle() {
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
-      try{const prepared=await prepareWhatsAppImage(imageBuffer);await waSocket.sendMessage(groupId,{image:prepared.image,mimetype:'image/jpeg',caption},{jpegThumbnail:prepared.jpegThumbnail});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
+      try{const prepared=await prepareWhatsAppImage(imageBuffer);await sendWhatsAppMessage(waSocket,groupId,{image:prepared.image,mimetype:'image/jpeg',caption},{jpegThumbnail:prepared.jpegThumbnail});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
       item.sentGroups.push(groupId);
       writeContentLibrary(contentLibrary);
       const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
@@ -695,7 +714,7 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
   for(const groupId of groups){
     if(item.sentGroups.includes(groupId))continue;
     if(!settings.modes[mode]||!waStatus.connected||!waSocket)break;
-    let sent;try{sent=await waSocket.sendMessage(groupId,payload,sendOptions);if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
+    let sent;try{sent=await sendWhatsAppMessage(waSocket,groupId,payload,sendOptions);if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
     item.sentGroups.push(groupId);
     if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
     else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
