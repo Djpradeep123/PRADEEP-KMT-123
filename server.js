@@ -609,7 +609,7 @@ app.post('/api/content/upload', (req, res) => {
   });
 });
 app.post('/api/content/ocr', async (_req, res) => {
-  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret);
+  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
   if (!geminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
   const pending = contentLibrary.filter(item => item.status === 'pending');
   let processed = 0, failed = 0;
@@ -693,8 +693,6 @@ async function runContentPostingCycle() {
       try{const prepared=await prepareWhatsAppImage(imageBuffer);await sendWhatsAppMessage(waSocket,groupId,{image:prepared.image,mimetype:'image/jpeg',caption},{jpegThumbnail:prepared.jpegThumbnail});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
       item.sentGroups.push(groupId);
       writeContentLibrary(contentLibrary);
-      const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
-      if (gap) await sleep(gap * 1000);
     }
     if (groups.every(id => item.sentGroups.includes(id))) {
       const completedName = item.filename;
@@ -702,6 +700,8 @@ async function runContentPostingCycle() {
       writeContentLibrary(contentLibrary);
       try { await fs.promises.rm(path.join(CONTENT_DIR, completedName), { force: true }); } catch {}
       console.log('[Content] Photo delivered to every selected group and removed from the queue.');
+      const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
+      if (gap) await sleep(gap * 1000);
     } else {
       item.status = 'ready';
       writeContentLibrary(contentLibrary);
@@ -766,7 +766,6 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
     else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
     else if(mode==='fun')writeJsonArray(FUN_TEXT_FILE,funTexts);
     else writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
-    const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
   }
   return groups.every(id=>item.sentGroups.includes(id));
 }
@@ -788,6 +787,7 @@ async function runManualPostingCycle(){
     manualTexts=manualTexts.filter(x=>x.id!==job.textId);writeJsonArray(MANUAL_TEXT_FILE,manualTexts);
     photoLibrary=photoLibrary.filter(x=>x.hash!==job.photoHash);writePhotoLibrary(photoLibrary);
     await fs.promises.rm(file,{force:true});
+     const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
   }
  }catch(e){console.error('[Manual] Item retained for retry:',e.message);}
  finally{manualPostingBusy=false;}
@@ -816,6 +816,7 @@ async function runAiPostingCycle(){
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
+   if(done){const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);}
  }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
  finally{aiPostingBusy=false;}
 }
@@ -875,6 +876,7 @@ async function runMediaPostingCycle(){
   const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption:formattedCaption}:{image:buffer,mimetype:item.mime,caption:formattedCaption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
   if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
+   if(done){const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);}
  }catch(e){console.error('[Media] Item retained for retry:',e.message);}
  finally{mediaPostingBusy=false;}
 }
