@@ -846,12 +846,12 @@ app.delete('/api/content/library', (_req, res) => {
 app.post('/api/content/upload', (req, res) => {
   contentUpload.array('photos', 100)(req, res, (error) => {
     if (error) { removeTempFiles(req.files); return res.status(400).json({ error: error.message || 'Upload failed.' }); }
-    const added = [], duplicates = [];
+    const added = [], duplicates = [], rejected = [];
     const batchHashes = new Set();
     try {
       for (const file of (req.files || [])) {
         const buffer = fs.readFileSync(file.path);
-        if (!hasExpectedFileSignature(buffer, file.mimetype)) { duplicates.push(file.originalname + ' (invalid file type)'); continue; }
+        if (!hasExpectedFileSignature(buffer, file.mimetype)) { rejected.push(file.originalname); continue; }
         const hash = crypto.createHash('sha256').update(buffer).digest('hex');
         if (batchHashes.has(hash) || contentLibrary.some(item => item.hash === hash)) {
           duplicates.push(file.originalname);
@@ -866,7 +866,7 @@ app.post('/api/content/upload', (req, res) => {
         contentLibrary.push(item); added.push(item.id);
       }
       writeContentLibrary(contentLibrary);
-      res.json({ ok: true, added: added.length, duplicates: duplicates.length, total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
+      res.json({ ok: true, added: added.length, duplicates: duplicates.length, rejected: rejected.length, rejectedFiles: rejected.slice(0, 20), total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
     } catch (saveError) {
       res.status(500).json({error:saveError.message||'Could not save Content uploads.'});
     } finally { removeTempFiles(req.files); }
