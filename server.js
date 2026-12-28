@@ -80,6 +80,7 @@ const defaults = {
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
+  fontManager: { enabled: false, fontId: 1, formats: [] },
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
@@ -158,6 +159,40 @@ const FORMAT_LABELS = {
   F: 'Inline Frame', Q: 'Quote + Smart Highlight',
   H: 'Smart Highlight', N: 'Single Line Frame'
 };
+
+const CUSTOM_FONT_SAMPLES = [{"name":"Royal Symbols","sample":"●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●"},{"name":"Decorative Mix","sample":"(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔"},{"name":"Bold Stylish","sample":"[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]"},{"name":"Royal Decorative","sample":"𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥"},{"name":"Elegant Symbols","sample":"*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*"},{"name":"Soft Spaced","sample":"🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣"}];
+function applyCustomFont(text, fontId) {
+  const id = Number(fontId);
+  const value = String(text || '');
+  // Unicode alphabets are applied only to Latin letters; Hindi, punctuation and emoji remain intact.
+  const styles = {
+    1: { upper: 0x1D400, lower: 0x1D41A },
+    2: { upper: 0x1D434, lower: 0x1D44E },
+    3: { upper: 0x1D468, lower: 0x1D482 },
+    4: { upper: 0x1D56C, lower: 0x1D586 },
+    5: { upper: 0x1D504, lower: 0x1D51E },
+    6: { upper: 0x1D670, lower: 0x1D68A }
+  };
+  const style = styles[id];
+  if (!style) return value;
+  return [...value].map(ch => {
+    const code = ch.codePointAt(0);
+    if (code >= 65 && code <= 90) return String.fromCodePoint(style.upper + code - 65);
+    if (code >= 97 && code <= 122) return String.fromCodePoint(style.lower + code - 97);
+    return ch;
+  }).join('');
+}
+function applyPostingStyle(text, mode) {
+  const manager = settings.fontManager || {};
+  let value = String(text || '');
+  if (manager.enabled && Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6) {
+    value = applyCustomFont(value, manager.fontId);
+    const formats = Array.isArray(manager.formats) ? manager.formats : [];
+    for (const format of formats) if (FORMAT_LABELS[format]) value = applySelfChatFormat(value, format);
+  }
+  return mode ? applySelfChatFormat(value, mode) : value;
+}
+
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
   const wordPattern = /[\p{L}\p{M}\p{N}]+/gu;
@@ -382,7 +417,7 @@ async function handleAutoReplyMessage(sock, message) {
       addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
       return;
     }
-    const reply = settings.postFormat ? applySelfChatFormat(rawReply, settings.postFormat) : rawReply;
+    const reply = applyPostingStyle(rawReply, settings.postFormat);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
     autoReplyLastSent.set(cooldownKey, Date.now());
@@ -685,7 +720,7 @@ async function runContentPostingCycle() {
     const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
     const selectedFormat = String(settings.postFormat || '').toUpperCase();
     const emojiCaption = applyAiEmojiCadence(item.caption);
-    const formattedCaption = selectedFormat ? applySelfChatFormat(emojiCaption, selectedFormat) : emojiCaption;
+    const formattedCaption = applyPostingStyle(emojiCaption, selectedFormat);
     const caption = [formattedCaption, settings.watermark].filter(Boolean).join('\n\n');
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
@@ -779,7 +814,7 @@ async function runManualPostingCycle(){
   if(!job){const photo=photoLibrary[0],text=manualTexts[0];job={id:crypto.randomUUID(),photoFilename:photo.filename,photoHash:photo.hash,textId:text.id,text:text.text,sentGroups:[],status:'queued'};manualQueue.push(job);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);}
   const file=path.join(LIBRARY_DIR,path.basename(job.photoFilename));
   if(!fs.existsSync(file))throw new Error('Manual photo is missing; queue item retained.');
-  const formatted=settings.postFormat?applySelfChatFormat(job.text,settings.postFormat):job.text;
+  const formatted=applyPostingStyle(job.text, settings.postFormat);
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   const done=await sendQueueItemToGroups(job,{image:await fs.promises.readFile(file),caption},groups,'manual');
   if(done){
@@ -812,7 +847,7 @@ async function runAiPostingCycle(){
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
-  const formatted=settings.postFormat?applySelfChatFormat(job.caption,settings.postFormat):job.caption;
+  const formatted=applyPostingStyle(job.caption, settings.postFormat);
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
@@ -835,7 +870,7 @@ async function runFunPostingCycle(){
  try{
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
   if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
-  const formatted=settings.postFormat?applySelfChatFormat(item.text,settings.postFormat):item.text;
+  const formatted=applyPostingStyle(item.text, settings.postFormat);
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
@@ -872,7 +907,7 @@ async function runMediaPostingCycle(){
   const buffer=await fs.promises.readFile(file);
   const rawCaption=String(settings.watermark||'');
   const selectedFormat=String(settings.postFormat||'').trim().toUpperCase();
-  const formattedCaption=selectedFormat?applySelfChatFormat(rawCaption,selectedFormat):rawCaption;
+  const formattedCaption=applyPostingStyle(rawCaption, selectedFormat);
   const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption:formattedCaption}:{image:buffer,mimetype:item.mime,caption:formattedCaption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
   if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
@@ -988,6 +1023,18 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
+
+
+app.put('/api/font-manager', (req, res) => {
+  const fontId = Number(req.body?.fontId);
+  const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
+  if (!Number.isInteger(fontId) || fontId < 1 || fontId > 6) return res.status(400).json({ error: 'Choose a valid custom font.' });
+  settings.fontManager = { enabled: req.body?.enabled !== false, fontId, formats };
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, fontManager: settings.fontManager });
+});
 
 app.get('/api/settings', (_req, res) => {
   // Reload the latest gap from disk on every dashboard refresh, including after PM2 restarts.
