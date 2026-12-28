@@ -1279,7 +1279,7 @@ app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
     if (!/^[1-9]$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the eight built-in fonts.' });
+      return res.status(400).json({ ok: false, error: 'Choose one of the nine built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
