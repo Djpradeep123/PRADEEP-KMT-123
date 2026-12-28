@@ -281,13 +281,19 @@ function applyCustomFont(text, fontId) {
 
 function applyPostingStyle(text, mode) {
   const value = String(text ?? '');
+  // Posting/content modes always use the normal Self Chat formatting.
+  // L Font Manager is intentionally restricted to Auto Reply only.
+  const legacyFormat = String(mode ?? settings.postFormat ?? '').trim().toUpperCase();
+  return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
+}
+
+function applyAutoReplyStyle(text) {
+  const value = String(text ?? '');
   const manager = settings.fontManager && typeof settings.fontManager === 'object'
     ? settings.fontManager
     : {};
 
-  // L Font ON: apply the selected internal WhatsApp formatting first, then
-  // deterministically map only the first Latin letter of every word using
-  // the ONE selected font. This final pass also covers AI-generated replies.
+  // L Font Manager ON: apply only its selected formats and font to Auto Replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
     if (/^(?:[1-9]|1[0-2])$/.test(fontId)) {
@@ -301,9 +307,8 @@ function applyPostingStyle(text, mode) {
     }
   }
 
-  // L OFF (or invalid L selection): preserve the original legacy behavior.
-  const legacyFormat = String(mode ?? settings.postFormat ?? '').trim().toUpperCase();
-  return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
+  // L Font Manager OFF: Auto Reply falls back to the same style as Self Chat.
+  return applyPostingStyle(value, settings.postFormat);
 }
 
 function formatImportantWords(text) {
@@ -668,7 +673,7 @@ async function handleAutoReplyMessage(sock, message) {
       addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
       return;
     }
-    const reply = applyPostingStyle(rawReply, settings.postFormat);
+    const reply = applyAutoReplyStyle(rawReply);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
     autoReplyRecentReplies.push(reply);
