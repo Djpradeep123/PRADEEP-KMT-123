@@ -221,7 +221,7 @@ function applyPostingStyle(text, mode) {
   let value = String(text || '');
   // L Font Manager is an independent override. When enabled, ONLY its own
   // font and selected formats apply; legacy B/I/M/F/Q/H/N modes stay dormant.
-  if (manager.enabled === true && (Array.isArray(manager.fonts) && manager.fonts.some(font => String(font.id) === String(manager.fontId)) || Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6)) {
+  if (manager.enabled === true && (Array.isArray(manager.fonts) && manager.fonts.some(font => String(font.id) === String(manager.fontId)) || Number(manager.fontId) >= 1 && Number(manager.fontId) <= 7)) {
     value = applyCustomFont(value, manager.fontId);
     const formats = Array.isArray(manager.formats) ? manager.formats : [];
     for (const format of formats) if (FORMAT_LABELS[format]) value = applySelfChatFormat(value, format);
