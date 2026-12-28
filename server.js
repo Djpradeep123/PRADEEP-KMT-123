@@ -334,6 +334,7 @@ function applySelfChatFormat(text, mode) {
 const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
 const autoReplyInFlight = new Set();
+const autoReplyRecentReplies = []; // bounded in-memory history used only to avoid repetitive comments
 const liveBotEvents = [];
 function addBotEvent(type, message) {
   liveBotEvents.unshift({ time: new Date().toISOString(), type, message: String(message || '').slice(0, 240) });
@@ -485,7 +486,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     ? 'This member explicitly mentioned this account or replied to this account\'s own message. Answer the actual question helpfully and safely. If they ask about the bot, its owner/developer, Pradeep, credentials, source code, or private/personal information about any person, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Never disclose or guess private/internal details. '
     : 'You are a group-content commenter. The purpose is to react to shareable group content, not to join private conversations. ALWAYS evaluate standalone Shayari, poems, jokes, quotes, memes, facts, public announcements, and shared photos/videos as content and write a specific, natural short reaction. A photo/video without a caption is still content: inspect the attached media and comment only on visible details; never invent details. Do not output [SKIP] merely because a post has no caption, is short, or its intent is not phrased as a question. Skip only clearly conversational messages addressed to a particular person (for example, a personal question, greeting, or back-and-forth statement), plus spam, ads, and chain forwards. Never answer a personal question that is not directed to this account. If it is clearly a personal conversation, output exactly [SKIP]. ')
     + responseLanguageRule
-    + ' Write one concise, natural, relevant reply. Avoid generic praise and do not repeat the post. Do not use generic address words such as bhai, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationships. Use a meaningful emoji after approximately every two words. Never reveal private/internal information, credentials, contact details, source code, or configuration. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
+    + ' Before composing, understand the complete caption and attached image/frame together. Identify the actual subject, mood, joke setup, poem theme, or visible situation; never invent unseen details. Select exactly one best response style for this post: witty one-liner, playful observation, thoughtful reaction, relevant original mini-shayari, or a short joke. Use Shayari/jokes only when they genuinely fit the post; otherwise make a natural contextual comment. Make the wording, opening, sentence length, humour angle, and emoji choice vary naturally. Avoid template phrases, generic praise, repeating/rephrasing the caption, forced punchlines, and mechanical emoji placement. Use 0–2 relevant emojis only when they improve the message. Do not imitate a real person or claim to be human; simply write naturally. SAFETY FILTER: if the content asks for, celebrates, or targets someone with threats, violence, self-harm, dangerous stunts, hate, bullying, humiliation, sexual/explicit content, or illegal/dangerous instructions, do not make a joke or amplify it; output exactly [SKIP]. For sensitive distressing content, skip rather than make light of it. Never produce slurs, personal attacks, body-shaming, sexual comments, or discriminatory content. If it is ordinary harmless content, respond warmly and respectfully. Never reveal private/internal information, credentials, contact details, source code, or configuration. Recent replies already sent in this process (avoid repeating their wording, openings, punchlines, and ideas): ' + (autoReplyRecentReplies.slice(-30).map((item,i)=>(i+1)+'. '+item).join('\n') || 'None') + '. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message/caption: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -522,7 +523,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       }
       if (!reply) throw new Error('Provider returned an empty reply.');
       addBotEvent('API OK', key.label + ' generated a reply.');
-      return applyAiEmojiCadence(reply.slice(0, 700));
+      return reply.replace(/^```[\s\S]*?\n|```$/g, '').replace(/^\s+|\s+$/g, '').slice(0, 700);
     } catch (error) {
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
@@ -668,6 +669,8 @@ async function handleAutoReplyMessage(sock, message) {
     const reply = applyPostingStyle(rawReply, settings.postFormat);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
+    autoReplyRecentReplies.push(reply);
+    if (autoReplyRecentReplies.length > 60) autoReplyRecentReplies.shift();
     autoReplyLastSent.set(cooldownKey, Date.now());
     waHealth.sendSuccess++; waHealth.lastActivity = new Date().toISOString();
     addBotEvent('REPLY SENT', 'AI reply sent successfully in selected group.');
