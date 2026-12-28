@@ -104,7 +104,7 @@ function renderCustomFontOptions(selectedId) {
   grid.querySelectorAll('[data-custom-font-card]').forEach(node=>node.remove());
   savedCustomFonts.forEach(font=>{
     const label=document.createElement('label');label.className='font-option';label.dataset.customFontCard='1';
-    const radio=document.createElement('input');radio.type='radio';radio.name='custom-font';radio.value=font.id;radio.checked=String(selectedId||'')===font.id;
+    const radio=document.createElement('input');radio.type='radio';radio.name='custom-font';radio.value=font.id;radio.checked=String(selectedId||'')===font.id;radio.addEventListener('change',()=>{if(radio.checked)$('#font-manager-enabled').checked=true;});
     const title=document.createElement('span');title.className='font-option-title';title.textContent='Font '+String(7+savedCustomFonts.indexOf(font)).padStart(2,'0')+' · '+font.name;
     const sample=document.createElement('span');sample.className='font-sample';sample.textContent=font.sample||font.lower;
     const remove=document.createElement('button');remove.type='button';remove.className='text-button';remove.textContent='Delete this font';
@@ -170,6 +170,7 @@ $('#open-font-manager')?.addEventListener('click',async()=>{
     savedCustomFonts=Array.isArray(fm.fonts)?fm.fonts:[];
     renderCustomFontOptions(String(fm.fontId||'1'));
     $('#font-manager-enabled').checked=!!fm.enabled;
+    $('#font-manager-options input[name="custom-font"]').forEach(input=>input.addEventListener('change',()=>{if(input.checked)$('#font-manager-enabled').checked=true;}));
     const selected=String(fm.fontId||1);
     const radio=document.querySelector('input[name="custom-font"][value="'+selected+'"]');
     if(radio)radio.checked=true;
@@ -192,7 +193,7 @@ $('#save-font-manager')?.addEventListener('click',async()=>{
     const verify=await fetch('/api/settings',{cache:'no-store'});
     const saved=await verify.json();
     const fm=saved.fontManager||{};
-    if(!!fm.enabled!==payload.enabled||String(fm.fontId)!==payload.fontId||JSON.stringify([...(fm.formats||[])].sort())!==JSON.stringify([...payload.formats].sort()))throw new Error('Server did not confirm the saved font settings.');
+    if(!!fm.enabled!==payload.enabled||String(fm.fontId)!==payload.fontId||JSON.stringify([...(fm.formats||[])].sort())!==JSON.stringify([...payload.formats].sort())||JSON.stringify(fm.fonts||[])!==JSON.stringify(payload.fonts))throw new Error('Server did not confirm the saved font settings and exact font mapping.');
     savedCustomFonts=Array.isArray(fm.fonts)?fm.fonts:[];
     note.textContent='Saved · '+(savedCustomFonts.length)+' custom font(s) · '+payload.formats.length+' internal format(s).';
     showToast('L Font Manager settings saved.','success');
