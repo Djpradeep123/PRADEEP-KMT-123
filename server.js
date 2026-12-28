@@ -1402,6 +1402,11 @@ async function connectWhatsAppForPairing(phoneNumber) {
     if (state.creds.registered) {
       throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
     }
+    // A valid new-pairing attempt is the only action that clears the manual
+    // disconnect latch. Invalid requests or attempts against an existing
+    // session must never silently resume automatic reconnection.
+    manuallyDisconnected = false;
+    networkRecoveryPending = false;
     const sock = await socketOptions(state);
     waSocket = sock;
     attachSocketEvents(sock, saveCreds);
@@ -1555,7 +1560,6 @@ async function restoreWhatsAppSession() {
 }
 
 app.post('/api/whatsapp/pair', async (req, res) => {
-  manuallyDisconnected = false;
   const raw = String(req.body?.phone || '');
   const phone = raw.replace(/[^0-9]/g, '');
   if (phone.length < 8 || phone.length > 15) {
