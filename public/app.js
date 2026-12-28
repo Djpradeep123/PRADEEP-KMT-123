@@ -113,7 +113,7 @@ function renderCustomFontOptions(selectedId) {
   });
 }
 function splitStyledAlphabet(value){
- const clean=String(value||'').replace(/\\s/gu,'');
+ const clean=String(value||'').replace(/\s/gu,'');
  if(typeof Intl.Segmenter!=='undefined')return [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean)].map(item=>item.segment);
  return Array.from(clean);
 }
