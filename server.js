@@ -443,6 +443,24 @@ async function pm2Info() {
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Reject browser-originated cross-site state changes to the local dashboard API.
+// Requests without an Origin header remain available for trusted local CLI tools.
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  if (!origin) return next();
+  try {
+    const parsed = new URL(origin);
+    const requestHost = String(req.get('host') || '').toLowerCase();
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.host.toLowerCase() !== requestHost) {
+      return res.status(403).json({ error: 'Cross-origin dashboard requests are not allowed.' });
+    }
+    return next();
+  } catch {
+    return res.status(403).json({ error: 'Invalid request origin.' });
+  }
+});
+
 
 app.get('/api/library/manual', (_req, res) => {
   res.json({ items: photoLibrary, total: photoLibrary.length });
