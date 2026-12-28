@@ -166,8 +166,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const fm = saved.fontManager || {};
     const stable = value => JSON.stringify(value);
     if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
-        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort()) ||
-) {
+        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
       throw new Error('Server did not confirm the selected font and Self Chat formatting settings.');
     }
     note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s).';
