@@ -1087,8 +1087,8 @@ app.put('/api/font-manager', (req, res) => {
       const lower = String(font?.lower || '');
       const upper = String(font?.upper || '');
       const map = font?.map && typeof font.map === 'object' && !Array.isArray(font.map) ? font.map : null;
-      const validMap = map && Object.entries(map).length > 0 && Object.entries(map).length <= 52
-        && Object.entries(map).every(([key, glyph]) => /^[A-Za-z]$/.test(key) && typeof glyph === 'string' && glyph.length > 0 && glyph.length <= 32);
+      const validMap = map && Object.entries(map).length > 0 && Object.entries(map).length <= 62
+        && Object.entries(map).every(([key, glyph]) => /^[A-Za-z0-9]$/.test(key) && typeof glyph === 'string' && glyph.length > 0 && glyph.length <= 32);
       const countGlyphs = value => typeof Intl.Segmenter !== 'undefined'
         ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].length
         : Array.from(String(value || '')).length;
