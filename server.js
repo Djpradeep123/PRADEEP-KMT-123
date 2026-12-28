@@ -522,7 +522,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
 // Serialize all outbound WhatsApp messages and keep a conservative minimum gap.
 let outgoingWhatsAppQueue = Promise.resolve();
 let lastWhatsAppSendAt = 0;
-const MIN_WHATSAPP_SEND_GAP_MS = 3000;
+const MIN_WHATSAPP_SEND_GAP_MS = 1000;
 function sendWhatsAppMessage(sock, ...args) {
   const task = outgoingWhatsAppQueue.then(async () => {
     const waitMs = Math.max(0, MIN_WHATSAPP_SEND_GAP_MS - (Date.now() - lastWhatsAppSendAt));
