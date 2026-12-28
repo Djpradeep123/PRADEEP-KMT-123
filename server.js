@@ -219,7 +219,9 @@ function applyCustomFont(text, fontId) {
     if (/^[A-Za-z]$/.test(glyph)) {
       const output = insideWord
         ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
-        : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
+        : (id === '8'
+            ? (upperMap.get(glyph.toUpperCase()) || glyph)
+            : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph));
       insideWord = true;
       return output;
     }
