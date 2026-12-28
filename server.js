@@ -151,18 +151,20 @@ function formatImportantWords(text) {
   return String(text).replace(wordPattern, (word, offset) => starts.has(offset) ? "*" + word + "*" : word);
 }
 function applySelfChatFormat(text, mode) {
-  mode = String(mode || '').trim().toUpperCase();
-  const value = String(text || '').replace(/\r\n?/g, '\n').trim();
-  if (!value) return value;
-  const lines = value.split('\n');
-  if (mode === 'B') return lines.map(line => line.trim() ? '*' + line.trim() + '*' : '').join('\n');
-  if (mode === 'I') return lines.map(line => line.trim() ? '_' + line.trim() + '_' : '').join('\n');
-  if (mode === 'M') return lines.map(line => line.trim() ? '\x60\x60\x60' + line.trim() + '\x60\x60\x60' : '').join('\n');
-  if (mode === 'F') return lines.map(line => line.trim() ? '\x60' + line.trim() + '\x60' : '').join('\n');
-  if (mode === 'Q') return lines.map(line => line.trim() ? '> ' + formatImportantWords(line.trim()) : '').join('\n');
-  if (mode === 'N') return '❝ ' + value.replace(/\s+/g, ' ').trim() + ' ❞';
-  if (mode === 'H') return lines.map(line => line.trim() ? formatImportantWords(line.trim()) : '').join('\n');
-  return value;
+ const value=String(text||"").replace(/\r\n?/g,"\n").trim();
+ if(!value)return value;
+ // WhatsApp markdown delimiters are applied to each actual text line.
+ // Keeping opening/closing markers on the same line avoids broken multi-line formatting.
+ const lines=value.split("\n");
+ if(mode==="B")return lines.map(line=>line.trim()? "*"+line.trim()+"*" : "").join("\n");
+ if(mode==="I")return lines.map(line=>line.trim()? "_"+line.trim()+"_" : "").join("\n");
+ if(mode==="M")return lines.map(line=>line.trim()? "```"+line.trim()+"```" : "").join("\n");
+ // F uses single backticks; M uses triple backticks.
+ if(mode==="F")return lines.map(line=>line.trim()? "`"+line.trim()+"`" : "").join("\n");
+ if(mode==="Q")return lines.map(line=>line.trim()? "> "+formatImportantWords(line.trim()) : "").join("\n");
+ if(mode==="N")return "~*-    ‷"+value.replace(/\s+/g," ").trim()+"‴    -*~";
+ if(mode==="H")return lines.map(line=>line.trim()? formatImportantWords(line.trim()) : "").join("\n");
+ return value;
 }
 const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
