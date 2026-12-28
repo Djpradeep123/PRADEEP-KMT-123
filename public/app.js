@@ -96,7 +96,47 @@ async function loadSettings() {
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
-    loadPostingGap();
+    
+function openFontManager() {
+  const modal=$('#font-manager-modal');
+  if(!modal)return;
+  modal.hidden=false;document.body.classList.add('modal-open');
+}
+function closeFontManager() {
+  const modal=$('#font-manager-modal');
+  if(modal){modal.hidden=true;document.body.classList.remove('modal-open');}
+}
+$('#open-font-manager')?.addEventListener('click',async()=>{
+  openFontManager();
+  try{
+    const d=await fetch('/api/settings',{cache:'no-store'}).then(r=>r.json());
+    const fm=d.fontManager||{};
+    $('#font-manager-enabled').checked=!!fm.enabled;
+    const selected=String(fm.fontId||1);
+    const radio=document.querySelector('input[name="custom-font"][value="'+selected+'"]');
+    if(radio)radio.checked=true;
+    $('.font-format-choice').forEach(input=>input.checked=Array.isArray(fm.formats)&&fm.formats.includes(input.value));
+  }catch(error){$('#font-manager-note').textContent='Saved settings load nahi ho paayi: '+error.message;}
+});
+$('#close-font-manager')?.addEventListener('click',closeFontManager);
+$('#font-manager-modal')?.addEventListener('click',e=>{if(e.target===$('#font-manager-modal'))closeFontManager();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#font-manager-modal')&&!$('#font-manager-modal').hidden)closeFontManager();});
+$('#save-font-manager')?.addEventListener('click',async()=>{
+  const selected=document.querySelector('input[name="custom-font"]:checked');
+  const note=$('#font-manager-note');
+  if(!selected){note.textContent='Pehle ek font select karein.';return;}
+  const button=$('#save-font-manager');button.disabled=true;note.textContent='Saving…';
+  try{
+    const payload={enabled:$('#font-manager-enabled').checked,fontId:Number(selected.value),formats:$('.font-format-choice:checked').map(input=>input.value)};
+    const response=await fetch('/api/font-manager',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'Save failed');
+    note.textContent='Saved · Font '+String(payload.fontId).padStart(2,'0')+' · '+payload.formats.length+' internal format(s).';
+    showToast('L Font Manager settings saved.','success');
+  }catch(error){note.textContent='Save failed: '+error.message;showToast('Font settings save nahi hui.','error');}
+  finally{button.disabled=false;}
+});
+
+loadPostingGap();
   } catch {}
 }
 let lastModeReasons = {};
