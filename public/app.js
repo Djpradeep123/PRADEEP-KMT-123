@@ -129,10 +129,15 @@ $('#save-font-manager')?.addEventListener('click',async()=>{
   try{
     const payload={enabled:$('#font-manager-enabled').checked,fontId:Number(selected.value),formats:$('.font-format-choice:checked').map(input=>input.value)};
     const response=await fetch('/api/font-manager',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'Save failed');
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.error||('Save failed (HTTP '+response.status+')'));
+    const verify=await fetch('/api/settings',{cache:'no-store'});
+    const saved=await verify.json();
+    const fm=saved.fontManager||{};
+    if(!!fm.enabled!==payload.enabled||Number(fm.fontId)!==payload.fontId||JSON.stringify([...(fm.formats||[])].sort())!==JSON.stringify([...payload.formats].sort()))throw new Error('Server did not confirm the saved font settings.');
     note.textContent='Saved · Font '+String(payload.fontId).padStart(2,'0')+' · '+payload.formats.length+' internal format(s).';
     showToast('L Font Manager settings saved.','success');
-  }catch(error){note.textContent='Save failed: '+error.message;showToast('Font settings save nahi hui.','error');}
+  }catch(error){note.textContent='Save failed: '+error.message;showToast('Font settings save nahi hui: '+error.message,'error');}
   finally{button.disabled=false;}
 });
 
