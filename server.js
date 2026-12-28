@@ -209,7 +209,22 @@ function applyCustomFont(text, fontId) {
   if (!/^[1-8]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
-  return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
+  // Apply the selected decorative glyph to the first Latin letter of EVERY word.
+  // Keep the remaining letters, punctuation, emoji and non-Latin scripts unchanged.
+  let insideWord = false;
+  return splitGlyphs(value).map(glyph => {
+    if (/^[A-Za-z]$/.test(glyph)) {
+      const output = insideWord ? glyph : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
+      insideWord = true;
+      return output;
+    }
+    if (/^[0-9]$/.test(glyph)) {
+      insideWord = true;
+      return glyph;
+    }
+    insideWord = false;
+    return glyph;
+  }).join('');
 }
 
 function applyPostingStyle(text, mode) {
