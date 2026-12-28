@@ -88,7 +88,7 @@ const defaults = {
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
   watermark: '',
   postFormat: '',
-  fontManager: { enabled: false, fontId: '1', formats: [], fonts: [] },
+  fontManager: { enabled: false, fontId: '1', formats: [] },
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
@@ -119,6 +119,13 @@ function writeSettings(next) {
 }
 
 let settings = readSettings();
+settings.fontManager = {
+  enabled: settings.fontManager?.enabled === true,
+  fontId: /^[1-7]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  formats: Array.isArray(settings.fontManager?.formats)
+    ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
+    : []
+};
 // Clean only byte-for-byte duplicate provider keys already stored by older dashboard versions.
 // Different keys are never merged or deleted automatically.
 if (Array.isArray(settings.apiKeys)) {
@@ -168,7 +175,6 @@ const FORMAT_LABELS = {
   H: 'Smart Highlight', N: 'Single Line Frame'
 };
 
-const CUSTOM_FONT_SAMPLES = [{"name":"Royal Symbols","sample":"●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●"},{"name":"Decorative Mix","sample":"(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔"},{"name":"Bold Stylish","sample":"[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]"},{"name":"Royal Decorative","sample":"𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥"},{"name":"Elegant Symbols","sample":"*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*"},{"name":"Soft Spaced","sample":"🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣"}];
 // Each font uses a distinct decorative Latin alphabet instead of the generic
 // mathematical-bold/italic blocks. Unmapped characters remain unchanged.
 const CUSTOM_FONT_ALPHABETS = {
@@ -191,32 +197,20 @@ const CUSTOM_FONT_UPPER = {
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
-  const savedFonts = Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : [];
-  const custom = savedFonts.find(font => String(font.id) === id);
-  const value = String(text || '');
+  const value = String(text ?? '');
+  const lowerText = CUSTOM_FONT_ALPHABETS[Number(id)] || '';
+  const upperText = CUSTOM_FONT_UPPER[Number(id)] || '';
   const splitGlyphs = input => typeof Intl.Segmenter !== 'undefined'
-    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input || ''))].map(item => item.segment)
-    : Array.from(String(input || ''));
-  if (custom && custom.map && typeof custom.map === 'object' && !Array.isArray(custom.map)) {
-    const map = custom.map;
-    // Apply by grapheme cluster so combining marks/variation selectors already
-    // present in generated text are not detached from their base character.
-    return splitGlyphs(value).map(glyph => {
-      if (typeof map[glyph] === 'string') return map[glyph];
-      const normalized = glyph.normalize('NFKD').replace(/\p{M}/gu, '');
-      if (/^[A-Za-z0-9]$/.test(normalized) && typeof map[normalized] === 'string') return map[normalized];
-      return glyph;
-    }).join('');
-  }
-  const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
-  const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input ?? ''))].map(item => item.segment)
+    : Array.from(String(input ?? ''));
   const lower = splitGlyphs(lowerText);
   const upper = splitGlyphs(upperText);
-  if (lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^[1-7]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
 }
+
 function applyPostingStyle(text, mode) {
   const value = String(text ?? '');
   const manager = settings.fontManager && typeof settings.fontManager === 'object'
@@ -227,10 +221,7 @@ function applyPostingStyle(text, mode) {
   // overwrite the legacy Self Chat selection when L is switched OFF.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    const hasCustomFont = Array.isArray(manager.fonts) &&
-      manager.fonts.some(font => String(font?.id) === fontId);
-    const hasBuiltInFont = /^[1-7]$/.test(fontId);
-    if (hasCustomFont || hasBuiltInFont) {
+    if (/^[1-7]$/.test(fontId)) {
       let styled = applyCustomFont(value, fontId);
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
@@ -1113,34 +1104,26 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
-    const fonts = Array.isArray(req.body?.fonts) ? req.body.fonts : (Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : []);
-    if (fonts.length > 100) return res.status(400).json({ ok:false, error:'Maximum 100 custom fonts allowed.' });
-    const cleanFonts = fonts.map((font, index) => {
-      const id = String(font?.id || '').trim();
-      const name = String(font?.name || '').trim().slice(0,48);
-      const lower = String(font?.lower || '');
-      const upper = String(font?.upper || '');
-      const map = font?.map && typeof font.map === 'object' && !Array.isArray(font.map) ? font.map : null;
-      const validMap = map && Object.entries(map).length > 0 && Object.entries(map).length <= 62
-        && Object.entries(map).every(([key, glyph]) => /^[A-Za-z0-9]$/.test(key) && typeof glyph === 'string' && glyph.length > 0 && glyph.length <= 32);
-      const countGlyphs = value => typeof Intl.Segmenter !== 'undefined'
-        ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].length
-        : Array.from(String(value || '')).length;
-      const validAlphabet = countGlyphs(lower) === 26 && countGlyphs(upper) === 26;
-      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || (!validMap && !validAlphabet)) throw new Error('Paste a styled sample with readable Latin letters, or provide a complete 52-letter alphabet.');
-      return { id, name, lower, upper, ...(validMap ? { map:Object.fromEntries(Object.entries(map)) } : {}), sample:String(font?.sample || '').slice(0,500) };
-    });
-    if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
-    const validBuiltIn = /^[1-7]$/.test(fontId);
-    const validCustom = cleanFonts.some(font => font.id === fontId);
-    if (!validBuiltIn && !validCustom) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
-    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats, fonts: cleanFonts };
+    if (!/^[1-7]$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the seven built-in fonts.' });
+    }
+    const formats = Array.isArray(req.body?.formats)
+      ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
+      : [];
+    settings.fontManager = {
+      enabled: req.body?.enabled === true,
+      fontId,
+      formats
+    };
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const saved = persisted.fontManager;
-    if (!saved || saved.enabled !== settings.fontManager.enabled || String(saved.fontId) !== fontId || !Array.isArray(saved.formats) || !Array.isArray(saved.fonts) || saved.fonts.length !== cleanFonts.length) throw new Error('Font settings could not be verified on disk.');
+    if (!saved || saved.enabled !== settings.fontManager.enabled ||
+        String(saved.fontId) !== fontId || !Array.isArray(saved.formats) ||
+        JSON.stringify([...saved.formats].sort()) !== JSON.stringify([...formats].sort())) {
+      throw new Error('Font settings could not be verified on disk.');
+    }
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ ok: true, fontManager: saved });
   } catch (error) {
