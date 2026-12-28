@@ -278,7 +278,7 @@ function applyPostingStyle(text, mode) {
   // the ONE selected font. This final pass also covers AI-generated replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    if (/^[1-8]$/.test(fontId)) {
+    if (/^[1-9]$/.test(fontId)) {
       let styled = value;
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
@@ -1278,7 +1278,7 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^[1-8]$/.test(fontId)) {
+    if (!/^[1-9]$/.test(fontId)) {
       return res.status(400).json({ ok: false, error: 'Choose one of the eight built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
