@@ -748,14 +748,15 @@ async function runContentPostingCycle() {
   if (contentPostingBusy || !settings.modes.content || !waStatus.connected || !waSocket) return;
   const groups = Array.isArray(settings.postingGroups) ? settings.postingGroups : [];
   if (!groups.length) return;
-  const hasActiveGeminiKey = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
-  const needsGemini = contentLibrary.some(entry => !entry.caption && ['pending','ready','sending','error'].includes(entry.status));
-  if (needsGemini && !hasActiveGeminiKey) {
-    stopPostingMode('content', 'Content OCR के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');
-    return;
-  }
   const now = Date.now();
   const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
+  if (item && !item.caption) {
+    const hasActiveGeminiKey = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+    if (!hasActiveGeminiKey) {
+      stopPostingMode('content', 'Content OCR के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');
+      return;
+    }
+  }
   if (!item) { stopPostingMode('content', contentLibrary.length ? 'सभी Content photos पोस्ट हो चुकी हैं या उनमें पढ़ने योग्य टेक्स्ट नहीं मिला।' : 'Content Photo Library खाली हो गई है।'); return; }
   contentPostingBusy = true;
   try {
@@ -901,13 +902,13 @@ async function runAiPostingCycle(){
  const hasGeminiKey=settings.apiKeys.some(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
  if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;}
  if(!groups.length)return;
- if(!hasGeminiKey){stopPostingMode('ai','AI Photo Caption के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');return;}
  aiPostingBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
   if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
   const buffer=await fs.promises.readFile(file),mime=photo.type||'image/jpeg';
   let job=aiQueue.find(x=>x.photoHash===photo.hash);
+  if(!job&&!hasGeminiKey){stopPostingMode('ai','AI Photo Caption के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');return;}
   if(!job){
   const language='Hindi (Devanagari only; do not use Hinglish, Roman Hindi, or English)',kind=String(settings.aiType||'Auto choose');
   const recentExamples=recentAiCaptions.slice(-12).map((x,i)=>(i+1)+'. '+x).join('\n');
