@@ -439,6 +439,7 @@ async function handleSelfChatFormatCommand(sock, message) {
   if (!own.has(remote)) return false;
   const body = message.message || {};
   const text = String(body.conversation || body.extendedTextMessage?.text || '').trim();
+  if (text.toUpperCase() === 'L') return false;
   if (!/^[BIFQHMN]$/i.test(text)) return false;
   const mode = text.toUpperCase();
   settings.postFormat = mode;
@@ -1026,14 +1027,22 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 
 
 app.put('/api/font-manager', (req, res) => {
-  const fontId = Number(req.body?.fontId);
-  const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
-  if (!Number.isInteger(fontId) || fontId < 1 || fontId > 6) return res.status(400).json({ error: 'Choose a valid custom font.' });
-  settings.fontManager = { enabled: req.body?.enabled !== false, fontId, formats };
-  settings.updatedAt = new Date().toISOString();
-  writeSettings(settings);
-  res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, fontManager: settings.fontManager });
+  try {
+    const fontId = Number(req.body?.fontId);
+    const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
+    if (!Number.isInteger(fontId) || fontId < 1 || fontId > 6) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
+    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats };
+    settings.updatedAt = new Date().toISOString();
+    writeSettings(settings);
+    const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const saved = persisted.fontManager;
+    if (!saved || saved.enabled !== settings.fontManager.enabled || Number(saved.fontId) !== fontId || !Array.isArray(saved.formats)) throw new Error('Font settings could not be verified on disk.');
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({ ok: true, fontManager: saved });
+  } catch (error) {
+    console.error('[Font Manager] Save failed:', error.message);
+    res.status(500).json({ ok: false, error: 'Font settings could not be saved. Check server storage permissions.' });
+  }
 });
 
 app.get('/api/settings', (_req, res) => {
