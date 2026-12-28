@@ -215,7 +215,10 @@ const CUSTOM_FONT_ALPHABETS = {
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
   7: 'ɑ𝛃ϲᑯᥱғɠɦ𝛊ʝƙʟᴍɴ𝚘ρզʀ𝛓ᴛᴜѵᴡ𝛘ʏ𝛇',
   8: 'ɑɓƈ∂єғɠнɩʝƙℓмησρզɼƨƭυѵωχყʐ',
-  9: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙'
+  9: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  10: '𝛂𝛃𝛄𝛅𝛆𝛇𝛈𝛉𝛊𝛋𝛌𝛍𝛎𝛏𝛐𝛑𝛒𝛔𝛕𝛖𝛗𝛘𝛙𝛚𝛜𝛝',
+  11: '𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜖𝜗',
+  12: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
 };
 const CUSTOM_FONT_UPPER = {
   1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
@@ -226,7 +229,10 @@ const CUSTOM_FONT_UPPER = {
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
   7: 'ᗅᗷᑕᗪᗴᖴᘜᕼᓰᒍᛕᒪᗰᑎ〇ᑭႳᖇᔑᎢᑌᐯᗯ᙭ᖻᘔ',
   8: '🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿',
-  9: '🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉'
+  9: '🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉',
+  10: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
+  11: '𝛢𝛣𝛤𝛥𝛦𝛧𝛨𝛩𝛪𝛫𝛬𝛭𝛮𝛯𝛰𝛱𝛲𝛳𝛴𝛵𝛶𝛷𝛸𝛹𝛺𝛻',
+  12: '🅰🅱🅲🅳🅴🅵🅶🅷🅸🅹🅺🅻🅼🅽🅾🅿🆀🆁🆂🆃🆄🆅🆆🆇🆈🆉'
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
@@ -240,7 +246,7 @@ function applyCustomFont(text, fontId) {
   // Font 08 uses one regional-indicator code point per initial. Keep these
   // code points separate; Intl.Segmenter groups adjacent indicators into flags.
   const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
-  if (!/^[1-9]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^(?:[1-9]|1[0-2])$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   // Apply the selected decorative glyph to the first Latin letter of EVERY word.
@@ -248,8 +254,8 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = id === '9'
-        ? (insideWord ? (lowerMap.get(glyph.toLowerCase()) || glyph) : (upperMap.get(glyph.toUpperCase()) || glyph))
+      const output = (id === '9' || id === '12')
+        ? (insideWord ? (id === '12' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : (lowerMap.get(glyph.toLowerCase()) || glyph)) : (upperMap.get(glyph.toUpperCase()) || glyph))
         : (insideWord
             ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
             : (id === '8'
@@ -1278,8 +1284,8 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^[1-9]$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the nine built-in fonts.' });
+    if (!/^(?:[1-9]|1[0-2])$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the twelve built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
