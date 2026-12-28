@@ -76,7 +76,7 @@ async function loadSettings() {
   try {
     const response = await fetch('/api/settings',{cache:'no-store'});
     const data = await response.json();
-    if($('#ai-type'))$('#ai-type').value=data.aiType||'Auto choose';if($('#ai-language'))$('#ai-language').value=data.aiLanguage||'Hindi';
+    if($('#ai-type'))$('#ai-type').value=data.aiType||'Auto choose';if($('#ai-language'))$('#ai-language').value='Hindi';
     $('#home-posting-gap').value = data.postingGapSeconds ?? 0;
     $('#home-gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     if($('#home-gap-note')) $('#home-gap-note').textContent = 'Loaded from settings · ' + (data.postingGapSeconds ?? 0) + ' seconds';
