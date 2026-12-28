@@ -282,8 +282,9 @@ function sendWhatsAppMessage(sock, ...args) {
     if (!sock || sock !== waSocket || !waStatus.connected) {
       throw new Error('WhatsApp is not connected; message was not sent.');
     }
-    const result = await sock.sendMessage(...args);
+    // Count failed attempts too, so a failing send cannot trigger a rapid retry loop.
     lastWhatsAppSendAt = Date.now();
+    const result = await sock.sendMessage(...args);
     return result;
   });
   outgoingWhatsAppQueue = task.catch(() => {});
