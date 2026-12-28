@@ -273,6 +273,23 @@ function addBotEvent(type, message) {
   if (liveBotEvents.length > 60) liveBotEvents.length = 60;
   console.log('[Live] ' + type + ': ' + message);
 }
+// The project has no remote-user authentication and must remain loopback-only.
+// Reject custom/public Host headers so a tunnel or reverse proxy cannot expose
+// account status, groups, libraries, or control endpoints unintentionally.
+const LOCAL_DASHBOARD_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+app.use((req, res, next) => {
+  try {
+    const host = String(req.get('host') || '');
+    const parsedHost = new URL('http://' + host);
+    if (!LOCAL_DASHBOARD_HOSTS.has(parsedHost.hostname.toLowerCase())) {
+      return res.status(403).send('This dashboard is restricted to local-device access.');
+    }
+    return next();
+  } catch {
+    return res.status(400).send('Invalid Host header.');
+  }
+});
+
 // Security headers are safe for this local dashboard and do not change its UI behavior.
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -307,8 +324,7 @@ app.use('/api', (req, res, next) => {
   try {
     const parsed = new URL(origin);
     const requestHost = String(req.get('host') || '').toLowerCase();
-    const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-    const isLocalOrigin = parsed.protocol === 'http:' && localHosts.has(parsed.hostname.toLowerCase());
+    const isLocalOrigin = parsed.protocol === 'http:' && LOCAL_DASHBOARD_HOSTS.has(parsed.hostname.toLowerCase());
     if (!isLocalOrigin || parsed.host.toLowerCase() !== requestHost) {
       return res.status(403).json({ error: 'Only the local dashboard origin is allowed.' });
     }
