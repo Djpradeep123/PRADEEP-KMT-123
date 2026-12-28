@@ -218,18 +218,33 @@ function applyCustomFont(text, fontId) {
   return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
 }
 function applyPostingStyle(text, mode) {
-  const manager = settings.fontManager || {};
-  let value = String(text || '');
-  // L Font Manager is an independent override. When enabled, ONLY its own
-  // font and selected formats apply; legacy B/I/M/F/Q/H/N modes stay dormant.
-  if (manager.enabled === true && (Array.isArray(manager.fonts) && manager.fonts.some(font => String(font.id) === String(manager.fontId)) || Number(manager.fontId) >= 1 && Number(manager.fontId) <= 7)) {
-    value = applyCustomFont(value, manager.fontId);
-    const formats = Array.isArray(manager.formats) ? manager.formats : [];
-    for (const format of formats) if (FORMAT_LABELS[format]) value = applySelfChatFormat(value, format);
-    return value;
+  const value = String(text ?? '');
+  const manager = settings.fontManager && typeof settings.fontManager === 'object'
+    ? settings.fontManager
+    : {};
+
+  // L is a separate, opt-in pipeline. Never let its saved font/formats
+  // overwrite the legacy Self Chat selection when L is switched OFF.
+  if (manager.enabled === true) {
+    const fontId = String(manager.fontId ?? '');
+    const hasCustomFont = Array.isArray(manager.fonts) &&
+      manager.fonts.some(font => String(font?.id) === fontId);
+    const hasBuiltInFont = /^[1-7]$/.test(fontId);
+    if (hasCustomFont || hasBuiltInFont) {
+      let styled = applyCustomFont(value, fontId);
+      const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
+      for (const format of lFormats) {
+        const code = String(format ?? '').toUpperCase();
+        if (FORMAT_LABELS[code]) styled = applySelfChatFormat(styled, code);
+      }
+      return styled;
+    }
   }
-  // With L disabled, preserve the previous global Self Chat format behavior.
-  return mode ? applySelfChatFormat(value, mode) : value;
+
+  // L OFF (or invalid L selection): always use the original Self Chat
+  // format command saved in settings.postFormat.
+  const legacyFormat = String(mode ?? settings.postFormat ?? '').trim().toUpperCase();
+  return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
 }
 
 function formatImportantWords(text) {
