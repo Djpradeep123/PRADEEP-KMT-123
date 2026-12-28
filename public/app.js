@@ -115,7 +115,7 @@ $('#open-font-manager')?.addEventListener('click',async()=>{
     const selected=String(fm.fontId||1);
     const radio=document.querySelector('input[name="custom-font"][value="'+selected+'"]');
     if(radio)radio.checked=true;
-    $('.font-format-choice').forEach(input=>input.checked=Array.isArray(fm.formats)&&fm.formats.includes(input.value));
+    $$('.font-format-choice').forEach(input=>input.checked=Array.isArray(fm.formats)&&fm.formats.includes(input.value));
   }catch(error){$('#font-manager-note').textContent='Saved settings load nahi ho paayi: '+error.message;}
 });
 $('#close-font-manager')?.addEventListener('click',closeFontManager);
@@ -127,7 +127,7 @@ $('#save-font-manager')?.addEventListener('click',async()=>{
   if(!selected){note.textContent='Pehle ek font select karein.';return;}
   const button=$('#save-font-manager');button.disabled=true;note.textContent='Saving…';
   try{
-    const payload={enabled:$('#font-manager-enabled').checked,fontId:Number(selected.value),formats:$('.font-format-choice:checked').map(input=>input.value)};
+    const payload={enabled:$('#font-manager-enabled').checked,fontId:Number(selected.value),$formats:$('.font-format-choice:checked').map(input=>input.value)};
     const response=await fetch('/api/font-manager',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok)throw new Error(result.error||('Save failed (HTTP '+response.status+')'));
