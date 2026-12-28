@@ -206,7 +206,9 @@ function applyCustomFont(text, fontId) {
     ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input ?? ''))].map(item => item.segment)
     : Array.from(String(input ?? ''));
   const lower = splitGlyphs(lowerText);
-  const upper = splitGlyphs(upperText);
+  // Font 08 uses one regional-indicator code point per initial. Keep these
+  // code points separate; Intl.Segmenter groups adjacent indicators into flags.
+  const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
   if (!/^[1-8]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
