@@ -395,7 +395,7 @@ function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis)
     const endAt = second.index + second[0].length;
     const chunk = clean.slice(first.index, endAt);
     const nearby = clean.slice(Math.max(0, first.index - 36), Math.min(clean.length, endAt + 36));
-    const context = String(incomingText || '') + ' ' + chunk + ' ' + nearby;
+    const context = chunk + ' ' + nearby; // Match each emoji to its own words, not the whole incoming message.
     const rule = rules.find(item => item.pattern.test(chunk) || item.pattern.test(nearby) || item.pattern.test(context))
       || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(context));
     const source = rule ? rule.emojis : EMOJI_NEUTRAL_CONTEXT;
