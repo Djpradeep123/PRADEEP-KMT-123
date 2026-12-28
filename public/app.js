@@ -112,32 +112,44 @@ function renderCustomFontOptions(selectedId) {
     label.append(radio,title,sample,remove);grid.append(label);
   });
 }
-function splitStyledAlphabet(value){
- const clean=String(value||'').replace(/\s/gu,'');
+function splitFontGraphemes(value){
+ const clean=String(value||'').replace(/\\s/gu,'');
  if(typeof Intl.Segmenter!=='undefined')return [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean)].map(item=>item.segment);
  return Array.from(clean);
 }
+function buildFontFromSample(value){
+ const glyphs=splitFontGraphemes(value),map={};
+ for(const glyph of glyphs){
+  const normalized=glyph.normalize('NFKD').replace(/[\\u0300-\\u036f]/gu,'');
+  if(!/^[A-Za-z]$/.test(normalized))continue;
+  const key=normalized;
+  if(!Object.prototype.hasOwnProperty.call(map,key))map[key]=glyph;
+ }
+ const lowerCount=Object.keys(map).filter(key=>/^[a-z]$/.test(key)).length;
+ const upperCount=Object.keys(map).filter(key=>/^[A-Z]$/.test(key)).length;
+ return {map,lowerCount,upperCount};
+}
 function getNewFontPreview(){
- const glyphs=splitStyledAlphabet($('#new-font-alphabet')?.value||'');
+ const sample=$('#new-font-alphabet')?.value||'';
+ const built=buildFontFromSample(sample);
  const source=String($('#new-font-preview-input')?.value||'');
- if(glyphs.length!==52)return {ok:false,text:'Paste exactly 52 styled letters: lowercase a–z first, then uppercase A–Z.'};
- const lower=glyphs.slice(0,26),upper=glyphs.slice(26,52);
- const lo=new Map(Array.from('abcdefghijklmnopqrstuvwxyz',(ch,i)=>[ch,lower[i]])),up=new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ',(ch,i)=>[ch,upper[i]]));
- return {ok:true,lower:lower.join(''),upper:upper.join(''),text:[...source].map(ch=>up.get(ch)||lo.get(ch)||ch).join('')};
+ if(!sample.trim()||built.lowerCount<1||built.upperCount<1)return {ok:false,text:'Paste a styled sample containing at least one uppercase and one lowercase letter.'};
+ const text=[...source].map(ch=>built.map[ch]||ch).join('');
+ return {ok:true,map:built.map,text,lowerCount:built.lowerCount,upperCount:built.upperCount};
 }
 ['new-font-alphabet','new-font-preview-input'].forEach(id=>$('#'+id)?.addEventListener('input',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;}));
-$('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;$('#new-font-note').textContent=result.ok?'Preview updated.':'Paste exactly 52 styled letters in a–z, then A–Z order.';});
+$('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.text;$('#new-font-note').textContent=result.ok?'Preview updated · '+result.lowerCount+' lowercase and '+result.upperCount+' uppercase glyphs detected.':'Paste a styled sample containing uppercase and lowercase letters.';});
 $('#add-new-font')?.addEventListener('click',()=>{
  const name=$('#new-font-name').value.trim(),result=getNewFontPreview();
  if(!name){$('#new-font-note').textContent='Enter a font name.';return;}
  if(!result.ok){$('#new-font-note').textContent=result.text;return;}
  if(savedCustomFonts.length>=100){$('#new-font-note').textContent='Maximum 100 custom fonts reached.';return;}
  const id='custom-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
- savedCustomFonts.push({id,name,lower:result.lower,upper:result.upper,sample:result.text});
+ savedCustomFonts.push({id,name,map:result.map,lower:'',upper:'',sample:result.text});
  renderCustomFontOptions(id);
  const radio=document.querySelector('input[name="custom-font"][value="'+id+'"]');if(radio)radio.checked=true;
  $('#font-manager-enabled').checked=true;
- $('#new-font-note').textContent='Font added. Press Save Font Settings to store it permanently.';
+ $('#new-font-note').textContent='Font added · '+result.lowerCount+' lowercase and '+result.upperCount+' uppercase glyphs detected. Press Save Font Settings to store it permanently.';
 });
 function openFontManager() {
   const modal=$('#font-manager-modal');
