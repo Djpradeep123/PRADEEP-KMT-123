@@ -217,7 +217,9 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = insideWord ? glyph : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
+      const output = insideWord
+        ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
+        : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph);
       insideWord = true;
       return output;
     }
