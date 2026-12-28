@@ -119,7 +119,7 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
-    $('#font-manager-language').value = fm.language === 'English' ? 'English' : 'Hindi';
+    $('#font-manager-language').value = ['Hindi', 'English', 'Hinglish'].includes(fm.language) ? fm.language : 'Hindi';
     const fontId = /^(?:[1-9]|1[0-2])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
@@ -152,7 +152,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
-      language: $('#font-manager-language').value === 'English' ? 'English' : 'Hindi',
+      language: ['Hindi', 'English', 'Hinglish'].includes($('#font-manager-language').value) ? $('#font-manager-language').value : 'Hindi',
       formats: Array.from(document.querySelectorAll('.font-format-choice:checked'), input => input.value),
     };
     const response = await fetch('/api/font-manager', {
