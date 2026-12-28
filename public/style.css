@@ -270,3 +270,19 @@ body.modal-open{overflow:hidden}
 .health-report-row strong{font-size:11px;text-align:right;color:var(--text)}
 
 .live-events-card{margin-top:12px}.live-bot-events{display:grid;gap:7px;max-height:190px;overflow:auto}.live-event{display:flex;gap:9px;align-items:flex-start;border-top:1px solid var(--line);padding-top:7px;font-size:11px}.live-event time{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.live-event strong{display:block;font-size:10px}.live-event p{margin:2px 0 0;color:var(--muted);overflow-wrap:anywhere}
+
+/* Compact API Manager key cards */
+.api-key-list{display:grid;gap:10px;margin-top:16px}
+.api-key-card{min-width:0;padding:14px;border:1px solid var(--border,rgba(255,255,255,.10));border-radius:16px;background:rgba(8,15,25,.42);display:grid;gap:7px}
+.api-key-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.api-key-name{font-size:15px;font-weight:700}
+.api-key-provider{font-size:12px;color:var(--muted,#9aa8b8)}
+.api-key-status{flex:0 0 auto;padding:5px 9px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.04em}
+.api-key-status.active{color:#72e0b5;background:rgba(50,205,150,.13)}
+.api-key-status.warning{color:#ffd27a;background:rgba(240,174,55,.14)}
+.api-key-status.danger{color:#ff9ca5;background:rgba(220,75,90,.14)}
+.api-key-status.muted{color:#b5c0ce;background:rgba(160,175,195,.12)}
+.api-key-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted,#9aa8b8);overflow-wrap:anywhere}
+.api-key-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:3px}
+.api-key-actions button{min-height:36px;padding:7px 13px;border-radius:10px;font-size:12px}
+.api-key-actions .danger-button{background:rgba(190,65,75,.16);color:#ffabb2;border:1px solid rgba(220,90,100,.18)}
