@@ -235,6 +235,7 @@ function applySelfChatFormat(text, mode) {
 }
 const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
+const autoReplyInFlight = new Set();
 const liveBotEvents = [];
 function addBotEvent(type, message) {
   liveBotEvents.unshift({ time: new Date().toISOString(), type, message: String(message || '').slice(0, 240) });
@@ -415,11 +416,18 @@ async function handleAutoReplyMessage(sock, message) {
   if (!allowedGroups.includes(groupId)) return;
   const text = getIncomingMessageText(message);
   if (!text || !key.id || autoReplySeen.has(key.id)) return;
+  // Keep a bounded FIFO de-duplication window. Clearing the whole set at
+  // capacity would make recently processed message IDs eligible again.
+  if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
   autoReplySeen.add(key.id);
-  if (autoReplySeen.size > 1500) autoReplySeen.clear();
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
+  if (autoReplyInFlight.has(cooldownKey)) {
+    addBotEvent('REPLY SKIPPED', 'Another reply for this sender is already being processed.');
+    return;
+  }
   if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) return;
+  autoReplyInFlight.add(cooldownKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
     const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
@@ -444,6 +452,8 @@ async function handleAutoReplyMessage(sock, message) {
     waHealth.sendErrors++;
     addBotEvent('REPLY ERROR', error.message);
     console.error('[Auto Reply] Failed:', error.message);
+  } finally {
+    autoReplyInFlight.delete(cooldownKey);
   }
 }
 
