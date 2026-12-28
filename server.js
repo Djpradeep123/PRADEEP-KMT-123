@@ -340,21 +340,21 @@ const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
 const autoReplyInFlight = new Set();
 const autoReplyRecentReplies = []; // bounded in-memory history used only to avoid repetitive comments
-const autoReplyUsedEmojis = new Set(); // do not reuse an Auto Reply emoji during this process lifetime
+const autoReplyRecentEmojis = []; // prevent immediate repeats without permanently exhausting emoji choices
 const AUTO_REPLY_EMOJI_RULES = [
-  { pattern: /\b(love|lovely|heart|miss you|romance|pyar|pyaar|mohabbat|ishq|dil|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें)\b/iu, emojis: ['💗','💞','💕','💘','💝','🩷','❤️‍🩹'] },
-  { pattern: /\b(sad|sorry|pain|hurt|lonely|alone|cry|tears|दर्द|उदास|अकेला|अकेली|आँसू|रोना|तकलीफ|तन्हा)\b/iu, emojis: ['🥀','🌧️','🫧','🕯️','🪷','🪽','🌙'] },
-  { pattern: /\b(happy|smile|funny|joke|lol|laugh|मजाक|जोक|हँसी|खुशी|मुस्कान|हंसना)\b/iu, emojis: ['😄','😹','🤭','😆','😁','😂','🤣'] },
-  { pattern: /\b(celebrat|congrat|success|win|birthday|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|मुबारक)\b/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅','🌟'] },
-  { pattern: /\b(nature|flower|garden|tree|green|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते)\b/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🪴','🌺'] },
-  { pattern: /\b(music|song|sing|dance|गाना|संगीत|नाच|धुन|गीत)\b/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','🪈'] },
-  { pattern: /\b(study|book|learn|exam|school|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख)\b/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
-  { pattern: /\b(work|office|business|meeting|काम|मेहनत|व्यापार|दफ्तर|कामयाबी)\b/iu, emojis: ['💼','🗂️','📈','🧩','🛠️','📌','🗓️'] },
-  { pattern: /\b(travel|trip|journey|road|safar|यात्रा|सफर|रास्ता|मंजिल|घूमना)\b/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
-  { pattern: /\b(food|tea|coffee|खाना|चाय|कॉफी|भोजन|स्वाद|नाश्ता)\b/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
-  { pattern: /\b(photo|picture|camera|video|image|तस्वीर|फोटो|चित्र|वीडियो|नजारा|दृश्य)\b/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] },
-  { pattern: /\b(rain|weather|sun|moon|night|बारिश|मौसम|धूप|चाँद|रात|सूरज)\b/iu, emojis: ['🌦️','🌤️','🌌','🌠','☀️','🌜','⛅'] },
-  { pattern: /\b(goal|dream|hope|future|motivat|सपना|उम्मीद|हौसला|लक्ष्य|मंजिल|प्रेरणा)\b/iu, emojis: ['🚀','🪄','🧗','🪁','🧿','🔆','🦋'] }
+  { pattern: /(?:^|[^a-z])(love|lovely|heart|miss you|romance|pyar|pyaar|mohabbat|ishq|dil)(?:$|[^a-z])|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्ता|अपनापन/iu, emojis: ['💗','💞','💕','💘','💝','🩷','❤️‍🩹','🫶'] },
+  { pattern: /(?:^|[^a-z])(sad|sorry|pain|hurt|lonely|alone|cry|tears|heartbreak)(?:$|[^a-z])|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख/iu, emojis: ['🥀','🌧️','🫧','🕯️','🪷','🪽','🌙','🌫️'] },
+  { pattern: /(?:^|[^a-z])(happy|smile|funny|joke|laugh|happiness)(?:$|[^a-z])|मजाक|मज़ाक|जोक|हँसी|हंसी|खुशी|मुस्कान|हंसना|हँसना|ठहाका/iu, emojis: ['😄','😹','🤭','😆','😁','😂','🤣','😜'] },
+  { pattern: /(?:^|[^a-z])(celebration|congrat|success|winner|birthday|win)(?:$|[^a-z])|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|मुबारक|जश्न|कामयाबी/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅','🌟','🎁'] },
+  { pattern: /(?:^|[^a-z])(nature|flower|garden|tree|green|beauty)(?:$|[^a-z])|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते|गुलाब|खुशबू|वसंत/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🪴','🌺','🪻'] },
+  { pattern: /(?:^|[^a-z])(music|song|sing|dance)(?:$|[^a-z])|गाना|संगीत|नाच|धुन|गीत|आवाज|आवाज़/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','🪈','💃'] },
+  { pattern: /(?:^|[^a-z])(study|book|learn|exam|school)(?:$|[^a-z])|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख|शिक्षा/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
+  { pattern: /(?:^|[^a-z])(work|office|business|meeting)(?:$|[^a-z])|काम|मेहनत|व्यापार|दफ्तर|कारोबार|जिम्मेदारी/iu, emojis: ['💼','🗂️','📈','🧩','🛠️','📌','🗓️'] },
+  { pattern: /(?:^|[^a-z])(travel|trip|journey|road)(?:$|[^a-z])|सफर|यात्रा|रास्ता|मंजिल|घूमना|मुसाफिर/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
+  { pattern: /(?:^|[^a-z])(food|tea|coffee)(?:$|[^a-z])|खाना|चाय|कॉफी|भोजन|स्वाद|नाश्ता/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
+  { pattern: /(?:^|[^a-z])(photo|picture|camera|video|image)(?:$|[^a-z])|तस्वीर|फोटो|चित्र|वीडियो|नजारा|दृश्य/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] },
+  { pattern: /(?:^|[^a-z])(rain|weather|sun|moon|night)(?:$|[^a-z])|बारिश|मौसम|धूप|चाँद|चांद|रात|सूरज|बादल|आसमान/iu, emojis: ['🌦️','🌤️','🌌','🌠','☀️','🌜','⛅','🌧️'] },
+  { pattern: /(?:^|[^a-z])(goal|dream|hope|future|motivation)(?:$|[^a-z])|सपना|ख्वाब|ख़्वाब|उम्मीद|हौसला|लक्ष्य|प्रेरणा|इरादा/iu, emojis: ['🚀','🪄','🧗','🪁','🧿','🔆','🦋','🌱'] }
 ];
 function stripReplyEmojis(value) {
   return String(value || '')
@@ -368,10 +368,11 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
   const context = String(incomingText || '') + ' ' + cleanReply;
   for (const rule of AUTO_REPLY_EMOJI_RULES) {
     if (!rule.pattern.test(context)) continue;
-    const available = rule.emojis.filter(emoji => !autoReplyUsedEmojis.has(emoji));
+    const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji));
     if (!available.length) continue;
     const selected = available[Math.floor(Math.random() * available.length)];
-    autoReplyUsedEmojis.add(selected);
+    autoReplyRecentEmojis.push(selected);
+    if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
     return cleanReply ? cleanReply + ' ' + selected : selected;
   }
   return cleanReply;
