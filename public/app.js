@@ -568,7 +568,8 @@ async function renderApiKeys(){
    const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
    const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
    const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
-   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;\n   const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
+   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;
+   const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
    const actions=document.createElement('div');actions.className='api-key-actions';
    const check=document.createElement('button');check.type='button';check.className='text-button';check.textContent='Check';
    check.addEventListener('click',async()=>{check.disabled=true;check.textContent='Checking…';try{const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}),dd=await rr.json();if(!rr.ok)throw new Error(dd.error||'Check failed');await renderApiKeys();}catch{showToast('Key check नहीं हो पाया। बाद में फिर कोशिश करें।','error');check.disabled=false;check.textContent='Check';}});
