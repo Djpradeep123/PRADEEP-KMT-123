@@ -600,7 +600,7 @@ async function refreshWhatsApp() {
 }
 $('#request-code').addEventListener('click', async () => {
   const phone = $('#phone-number').value.trim();
-  const digits = phone.replace(/\\D/g, '');
+  const digits = phone.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) {
     $('#pair-message').textContent = 'Enter the full phone number with country code (8–15 digits).';
     return;
