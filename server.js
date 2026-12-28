@@ -1206,20 +1206,14 @@ async function connectWhatsAppForPairing(phoneNumber) {
 let restoreAttempt = 0;
 let reconnectTimer = null;
 function scheduleWhatsAppReconnect(reason = 'connection lost') {
-  if (reconnectTimer || pairingInProgress) return;
-  const latestCode = waStatus?.lastError || reason;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   waStatus = {
     ...waStatus,
     connected: false,
-    state: 'reconnecting',
-    lastError: latestCode
+    state: 'disconnected',
+    lastError: reason
   };
-  const delayMs = Math.min(30000, 5000 * Math.pow(2, Math.max(0, restoreAttempt)));
-  console.log(`[WhatsApp] Reconnect scheduled in ${Math.round(delayMs / 1000)} seconds:`, reason);
-  reconnectTimer = setTimeout(async () => {
-    reconnectTimer = null;
-    await restoreWhatsAppSession();
-  }, delayMs);
+  console.warn('[WhatsApp] Automatic reconnect is disabled. Manual reconnect is required:', reason);
 }
 async function restoreWhatsAppSession() {
   if (waSocket || pairingInProgress) return;
@@ -1297,9 +1291,8 @@ async function restoreWhatsAppSession() {
   } catch (error) {
     waSocket = null;
     const message = 'Saved WhatsApp session reconnect failed: ' + error.message;
-    waStatus = { ...waStatus, connected: false, state: 'reconnecting', lastError: message };
-    console.error('[WhatsApp] session restore failed:', error.message);
-    scheduleWhatsAppReconnect(message);
+    waStatus = { ...waStatus, connected: false, state: 'disconnected', lastError: message };
+    console.error('[WhatsApp] Initial session restore failed. Automatic reconnect is disabled:', error.message);
   }
 }
 
