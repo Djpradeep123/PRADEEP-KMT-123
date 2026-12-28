@@ -85,7 +85,7 @@ app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAg
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 50,
+  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [], fonts: [] },
@@ -461,7 +461,7 @@ async function handleAutoReplyMessage(sock, message) {
       return;
     }
     // Apply the configured percentage only after the message passes relevance/skip checks.
-    const replyPercentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 50)));
+    const replyPercentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 100)));
     if (replyPercentage <= 0 || (replyPercentage < 100 && Math.random() * 100 >= replyPercentage)) {
       addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
       return;
