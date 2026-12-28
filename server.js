@@ -925,11 +925,24 @@ app.get('/api/settings', (_req, res) => {
       settings.postingGapUpdatedAt = disk.postingGapUpdatedAt || null;
     }
   } catch {}
-  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', checkedAt:item.checkedAt || null })) };
+  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', quotaResetAt:item.quotaResetAt || null, checkedAt:item.checkedAt || null })) };
   res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
   res.json(safe);
 });
 
+function quotaResetFromGeminiError(data) {
+ const details=Array.isArray(data?.error?.details)?data.error.details:[];
+ const retry=details.find(item=>item['@type']==='type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
+ if(typeof retry==='string'){const match=retry.match(/^(\\d+(?:\\.\\d+)?)s$/);if(match)return new Date(Date.now()+Math.max(1,Number(match[1]))*1000).toISOString();}
+ const seconds=String(data?.error?.message||'').match(/retry in ([0-9.]+)s/i);
+ return seconds?new Date(Date.now()+Math.max(1,Number(seconds[1]))*1000).toISOString():null;
+}
+function makeProviderError(data,fallback){
+ const error=new Error(data?.error?.message||fallback);
+ error.quotaResetAt=quotaResetFromGeminiError(data);
+ error.isQuotaError=/quota|resource_exhausted|rate.?limit|exceeded your current quota/i.test(error.message);
+ return error;
+}
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
   if (name.includes('gemini')) {
@@ -938,7 +951,7 @@ async function verifyProviderKey(provider, secret) {
       body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || 'Gemini verification failed.');
+    if (!response.ok) throw makeProviderError(data, 'Gemini verification failed.');
     if (!data.candidates?.length) throw new Error('Gemini did not return a valid test response.');
     return 'active';
   }
@@ -957,20 +970,20 @@ app.post('/api/keys', async (req, res) => {
   if (settings.apiKeys.some(item => item.secret === secret)) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
   const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
   const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
-  let status = 'unverified', healthMessage = '';
+  let status = 'unverified', healthMessage = '', quotaResetAt = null;
   try { status = await verifyProviderKey(provider, secret); }
-  catch (error) { status = 'invalid'; healthMessage = String(error.message || 'Verification failed').slice(0, 240); }
-  const item = { id: crypto.randomUUID(), provider, label, secret, status, healthMessage, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+  catch (error) { status = error.isQuotaError ? 'quota-exceeded' : 'invalid'; healthMessage = error.isQuotaError ? 'Quota limit reached' : String(error.message || 'Verification failed').slice(0, 180); quotaResetAt = error.quotaResetAt || null; }
+  const item = { id: crypto.randomUUID(), provider, label, secret, status, healthMessage, quotaResetAt, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
   settings.apiKeys.push(item); settings.updatedAt = new Date().toISOString(); writeSettings(settings);
   res.json({ ok: true, key: { id:item.id, provider:item.provider, label:item.label, status:item.status, healthMessage:item.healthMessage } });
 });
 app.post('/api/keys/:id/check', async (req, res) => {
   const item = settings.apiKeys.find(key => key.id === req.params.id);
   if (!item) return res.status(404).json({error:'API key नहीं मिली।'});
-  try { item.status = await verifyProviderKey(item.provider, item.secret); item.healthMessage=''; }
-  catch (error) { item.status='invalid'; item.healthMessage=String(error.message || 'Verification failed').slice(0,240); }
+  try { item.status = await verifyProviderKey(item.provider, item.secret); item.healthMessage=''; item.quotaResetAt=null; }
+  catch (error) { item.status=error.isQuotaError ? 'quota-exceeded' : 'invalid'; item.healthMessage=error.isQuotaError ? 'Quota limit reached' : String(error.message || 'Verification failed').slice(0,180); item.quotaResetAt=error.quotaResetAt || null; }
   item.checkedAt = new Date().toISOString(); settings.updatedAt=new Date().toISOString(); writeSettings(settings);
-  res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,checkedAt:item.checkedAt}});
+  res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,quotaResetAt:item.quotaResetAt,checkedAt:item.checkedAt}});
 });
 app.delete('/api/keys/:id', (req, res) => {
   const before = settings.apiKeys.length;
