@@ -1154,7 +1154,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
           return;
         }
 
-        const requiresManualLogin = code === DisconnectReason.loggedOut;
+        const requiresManualLogin = code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden;
         waStatus = {
           connected: false,
           state: requiresManualLogin ? 'disconnected' : 'reconnecting',
@@ -1214,11 +1214,12 @@ function scheduleWhatsAppReconnect(reason = 'connection lost') {
     state: 'reconnecting',
     lastError: latestCode
   };
-  console.log('[WhatsApp] Reconnect scheduled in 5 seconds:', reason);
+  const delayMs = Math.min(30000, 5000 * Math.pow(2, Math.max(0, restoreAttempt)));
+  console.log(`[WhatsApp] Reconnect scheduled in ${Math.round(delayMs / 1000)} seconds:`, reason);
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     await restoreWhatsAppSession();
-  }, 5000);
+  }, delayMs);
 }
 async function restoreWhatsAppSession() {
   if (waSocket || pairingInProgress) return;
