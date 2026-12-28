@@ -359,6 +359,12 @@ async function handleAutoReplyMessage(sock, message) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
       return;
     }
+    // Apply the configured percentage only after the message passes relevance/skip checks.
+    const replyPercentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 50)));
+    if (replyPercentage <= 0 || (replyPercentage < 100 && Math.random() * 100 >= replyPercentage)) {
+      addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
+      return;
+    }
     const reply = settings.postFormat ? applySelfChatFormat(rawReply, settings.postFormat) : rawReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
@@ -813,7 +819,15 @@ async function runMediaPostingCycle(){
  if(!mediaLibrary.length){stopPostingMode('media','Media Library की सभी फोटो / वीडियो पोस्ट हो चुकी हैं।');return;} if(!groups.length)return;
  mediaPostingBusy=true;
  try{
-  const item=mediaLibrary.find(x=>x.status!=='posted');if(!item)return;
+  const item=mediaLibrary.find(x=>x.status!=='posted');
+  if(!item){
+    const completed=mediaLibrary.filter(x=>x.status==='posted');
+    for(const entry of completed)await fs.promises.rm(path.join(MEDIA_DIR,path.basename(entry.filename||'')),{force:true}).catch(()=>{});
+    mediaLibrary=mediaLibrary.filter(x=>x.status!=='posted');
+    writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
+    if(!mediaLibrary.length)stopPostingMode('media','Media Library की सभी फोटो / वीडियो पोस्ट हो चुकी हैं।');
+    return;
+  }
   const file=path.join(MEDIA_DIR,path.basename(item.filename));if(!fs.existsSync(file))throw new Error('Media file missing; queue item retained.');
   const buffer=await fs.promises.readFile(file);
   const rawCaption=String(settings.watermark||'');
