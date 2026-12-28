@@ -183,9 +183,13 @@ function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
   const savedFonts = Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : [];
   const custom = savedFonts.find(font => String(font.id) === id);
+  const value = String(text || '');
+  if (custom && custom.map && typeof custom.map === 'object' && !Array.isArray(custom.map)) {
+    const map = custom.map;
+    return [...value].map(ch => typeof map[ch] === 'string' ? map[ch] : ch).join('');
+  }
   const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
   const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
-  const value = String(text || '');
   const splitGlyphs = value => typeof Intl.Segmenter !== 'undefined'
     ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].map(item => item.segment)
     : Array.from(String(value || ''));
@@ -1067,11 +1071,15 @@ app.put('/api/font-manager', (req, res) => {
       const name = String(font?.name || '').trim().slice(0,48);
       const lower = String(font?.lower || '');
       const upper = String(font?.upper || '');
+      const map = font?.map && typeof font.map === 'object' && !Array.isArray(font.map) ? font.map : null;
+      const validMap = map && Object.entries(map).length > 0 && Object.entries(map).length <= 52
+        && Object.entries(map).every(([key, glyph]) => /^[A-Za-z]$/.test(key) && typeof glyph === 'string' && glyph.length > 0 && glyph.length <= 32);
       const countGlyphs = value => typeof Intl.Segmenter !== 'undefined'
         ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].length
         : Array.from(String(value || '')).length;
-      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || countGlyphs(lower) !== 26 || countGlyphs(upper) !== 26) throw new Error('Each custom font needs 26 lowercase and 26 uppercase styled letters.');
-      return { id, name, lower, upper, sample:String(font?.sample || '').slice(0,500) };
+      const validAlphabet = countGlyphs(lower) === 26 && countGlyphs(upper) === 26;
+      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || (!validMap && !validAlphabet)) throw new Error('Paste a styled sample with readable Latin letters, or provide a complete 52-letter alphabet.');
+      return { id, name, lower, upper, ...(validMap ? { map:Object.fromEntries(Object.entries(map)) } : {}), sample:String(font?.sample || '').slice(0,500) };
     });
     if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
     const validBuiltIn = /^[1-6]$/.test(fontId);
