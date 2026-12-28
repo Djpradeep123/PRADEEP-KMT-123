@@ -1348,6 +1348,27 @@ app.put('/api/font-manager', (req, res) => {
   }
 });
 
+app.put('/api/self-chat-format', (req, res) => {
+  try {
+    const postFormat = String(req.body?.postFormat ?? '').trim().toUpperCase();
+    if (postFormat && !['B','I','M','F','Q','H','N'].includes(postFormat)) {
+      return res.status(400).json({ ok: false, error: 'Choose a valid Self Chat formatting style.' });
+    }
+    settings.postFormat = postFormat;
+    settings.updatedAt = new Date().toISOString();
+    writeSettings(settings);
+    const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    if (String(persisted.postFormat || '') !== postFormat) {
+      throw new Error('Self Chat formatting could not be verified on disk.');
+    }
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({ ok: true, postFormat });
+  } catch (error) {
+    console.error('[Self Chat Formatting] Save failed:', error.message);
+    res.status(400).json({ ok: false, error: error.message || 'Self Chat formatting could not be saved.' });
+  }
+});
+
 app.get('/api/settings', (_req, res) => {
   // Reload the latest gap from disk on every dashboard refresh, including after PM2 restarts.
   try {
