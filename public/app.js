@@ -478,7 +478,7 @@ async function refreshWhatsApp() {
       $('#pair-code-wrap').hidden = true;
     }
     const state = connected ? 'connected' : String(data.state || 'disconnected').toLowerCase();
-    const stateLabel = connected ? 'CONNECTED' : state === 'connecting' || state === 'reconnecting' ? 'CONNECTING' : state === 'error' ? 'ERROR' : 'DISCONNECTED';
+    const stateLabel = connected ? 'CONNECTED' : state === 'waiting-network' ? 'WAITING FOR INTERNET' : state === 'connecting' || state === 'reconnecting' ? 'CONNECTING' : state === 'error' ? 'ERROR' : 'DISCONNECTED';
     const pairStatus = $('#pair-status');
     if (pairStatus) {
       pairStatus.textContent = stateLabel;
