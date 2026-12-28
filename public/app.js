@@ -112,26 +112,32 @@ function renderCustomFontOptions(selectedId) {
     label.append(radio,title,sample,remove);grid.append(label);
   });
 }
-function getNewFontPreview(){
- const lower=Array.from($('#new-font-lower')?.value||''),upper=Array.from($('#new-font-upper')?.value||'');
- const source=String($('#new-font-preview-input')?.value||'');
- if(lower.length!==26||upper.length!==26)return {ok:false,text:'Enter exactly 26 lowercase and 26 uppercase characters.'};
- const lo=new Map(Array.from('abcdefghijklmnopqrstuvwxyz',(ch,i)=>[ch,lower[i]])),up=new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ',(ch,i)=>[ch,upper[i]]));
- return {ok:true,text:[...source].map(ch=>up.get(ch)||lo.get(ch)||ch).join('')};
+function splitStyledAlphabet(value){
+ const clean=String(value||'').replace(/\\s/gu,'');
+ if(typeof Intl.Segmenter!=='undefined')return [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean)].map(item=>item.segment);
+ return Array.from(clean);
 }
-['new-font-lower','new-font-upper','new-font-preview-input'].forEach(id=>$('#'+id)?.addEventListener('input',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;}));
-$('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.text;$('#new-font-note').textContent=result.ok?'Preview updated.':'Both mapping fields must contain exactly 26 Unicode characters.';});
+function getNewFontPreview(){
+ const glyphs=splitStyledAlphabet($('#new-font-alphabet')?.value||'');
+ const source=String($('#new-font-preview-input')?.value||'');
+ if(glyphs.length!==52)return {ok:false,text:'Paste exactly 52 styled letters: lowercase a–z first, then uppercase A–Z.'};
+ const lower=glyphs.slice(0,26),upper=glyphs.slice(26,52);
+ const lo=new Map(Array.from('abcdefghijklmnopqrstuvwxyz',(ch,i)=>[ch,lower[i]])),up=new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ',(ch,i)=>[ch,upper[i]]));
+ return {ok:true,lower:lower.join(''),upper:upper.join(''),text:[...source].map(ch=>up.get(ch)||lo.get(ch)||ch).join('')};
+}
+['new-font-alphabet','new-font-preview-input'].forEach(id=>$('#'+id)?.addEventListener('input',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;}));
+$('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;$('#new-font-note').textContent=result.ok?'Preview updated.':'Paste exactly 52 styled letters in a–z, then A–Z order.';});
 $('#add-new-font')?.addEventListener('click',()=>{
- const name=$('#new-font-name').value.trim(),lower=$('#new-font-lower').value,upper=$('#new-font-upper').value,result=getNewFontPreview();
+ const name=$('#new-font-name').value.trim(),result=getNewFontPreview();
  if(!name){$('#new-font-note').textContent='Enter a font name.';return;}
  if(!result.ok){$('#new-font-note').textContent=result.text;return;}
  if(savedCustomFonts.length>=100){$('#new-font-note').textContent='Maximum 100 custom fonts reached.';return;}
  const id='custom-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
- savedCustomFonts.push({id,name,lower,upper,sample:result.text});
+ savedCustomFonts.push({id,name,lower:result.lower,upper:result.upper,sample:result.text});
  renderCustomFontOptions(id);
  const radio=document.querySelector('input[name="custom-font"][value="'+id+'"]');if(radio)radio.checked=true;
  $('#font-manager-enabled').checked=true;
- $('#new-font-note').textContent='Font added to the list. Press Save Font Settings to store it permanently.';
+ $('#new-font-note').textContent='Font added. Press Save Font Settings to store it permanently.';
 });
 function openFontManager() {
   const modal=$('#font-manager-modal');
