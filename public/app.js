@@ -113,14 +113,14 @@ function renderCustomFontOptions(selectedId) {
   });
 }
 function splitFontGraphemes(value){
- const clean=String(value||'').replace(/\\s/gu,'');
+ const clean=String(value||'').replace(/\s/gu,'');
  if(typeof Intl.Segmenter!=='undefined')return [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean)].map(item=>item.segment);
  return Array.from(clean);
 }
 function buildFontFromSample(value){
  const glyphs=splitFontGraphemes(value),map={};
  for(const glyph of glyphs){
-  const normalized=glyph.normalize('NFKD').replace(/[\\u0300-\\u036f]/gu,'');
+  const normalized=glyph.normalize('NFKD').replace(/[\u0300-\u036f]/gu,'');
   if(!/^[A-Za-z]$/.test(normalized))continue;
   const key=normalized;
   if(!Object.prototype.hasOwnProperty.call(map,key))map[key]=glyph;
