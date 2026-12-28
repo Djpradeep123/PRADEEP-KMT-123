@@ -915,7 +915,7 @@ async function extractContentCaptionWithVerification(buffer, mime, operation = '
   }, operation + ' first pass');
   const firstText = String(first.data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '');
   if (!firstText || firstText === '[NO_TEXT]') return '[NO_TEXT]';
-  const verificationPrompt = 'Verify and correct this OCR transcription against the attached image. Re-read the image line by line and compare EVERY word in the candidate with the visible text. Restore any omitted words, missing short words, repeated words, punctuation, and complete final lines. Remove any word that is not actually visible. Keep the image wording and order exactly; do not paraphrase, summarize, translate, or add emojis. ' + languageRule + ' If a character cannot be read confidently, mark it [unclear] instead of guessing. Ignore separate watermarks, signatures, page handles, and unrelated UI. Return only the fully checked transcription. Candidate transcription:\\n' + firstText;
+  const verificationPrompt = 'Verify and correct this OCR transcription against the attached image. Re-read the image line by line and compare EVERY word in the candidate with the visible text. Restore any omitted words, missing short words, repeated words, punctuation, and complete final lines. Remove any word that is not actually visible. Keep the image wording and order exactly; do not paraphrase, summarize, translate, or add emojis. ' + languageRule + ' If a character cannot be read confidently, mark it [unclear] instead of guessing. Ignore separate watermarks, signatures, page handles, and unrelated UI. Return only the fully checked transcription. Candidate transcription:' + '\n' + firstText;
   try {
     const verified = await generateGeminiWithFailover({
       contents: [{ parts: [{ text: verificationPrompt }, inlineImage] }],
@@ -974,7 +974,7 @@ async function runContentPostingCycle() {
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const extracted = await extractContentCaptionWithVerification(imageBuffer, mime, 'Content photo extraction');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
-      item.caption = applyAiEmojiCadence(extracted);
+      item.caption = extracted;
     }
     item.status = 'sending';
     item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
