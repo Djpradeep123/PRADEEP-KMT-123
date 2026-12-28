@@ -120,17 +120,16 @@ function splitFontGraphemes(value){
 function buildFontFromSample(value){
  const glyphs=splitFontGraphemes(value),map={},unsupported=[];
  for(const glyph of glyphs){
-  // Replacement/tofu and private-use characters cannot be decoded without their source font.
   const points=[...glyph].map(ch=>ch.codePointAt(0));
   if(points.some(cp=>cp===0xfffd||cp===0x25a1||cp===0x25a0||(cp>=0xe000&&cp<=0xf8ff)||(cp>=0xf0000&&cp<=0xffffd)||(cp>=0x100000&&cp<=0x10fffd))){unsupported.push(glyph);continue;}
-  // NFKD recognizes many styled Unicode Latin letters; remove every combining mark.
   const normalized=glyph.normalize('NFKD').replace(/\p{M}/gu,'');
-  if(!/^[A-Za-z]$/.test(normalized))continue;
+  if(!/^[A-Za-z0-9]$/.test(normalized))continue;
   if(!Object.prototype.hasOwnProperty.call(map,normalized))map[normalized]=glyph;
  }
  const lowerCount=Object.keys(map).filter(key=>/^[a-z]$/.test(key)).length;
  const upperCount=Object.keys(map).filter(key=>/^[A-Z]$/.test(key)).length;
- return {map,lowerCount,upperCount,unsupportedCount:unsupported.length,totalMapped:lowerCount+upperCount};
+ const digitCount=Object.keys(map).filter(key=>/^[0-9]$/.test(key)).length;
+ return {map,lowerCount,upperCount,digitCount,unsupportedCount:unsupported.length,totalMapped:lowerCount+upperCount+digitCount};
 }
 function getNewFontPreview(){
  const sample=$('#new-font-alphabet')?.value||'';
@@ -138,7 +137,7 @@ function getNewFontPreview(){
  const source=String($('#new-font-preview-input')?.value||'');
  if(!sample.trim()||Object.keys(built.map).length<1)return {ok:false,text:'Paste a styled sample with at least one recognizable Latin letter. Some decorative symbols may be kept as sample decoration but cannot be converted automatically.'};
  const text=[...source].map(ch=>built.map[ch]||ch).join('');
- return {ok:true,map:built.map,text,lowerCount:built.lowerCount,upperCount:built.upperCount,unsupportedCount:built.unsupportedCount,totalMapped:built.totalMapped};
+ return {ok:true,map:built.map,text,lowerCount:built.lowerCount,upperCount:built.upperCount,unsupportedCount:built.unsupportedCount,totalMapped:built.totalMapped,digitCount:built.digitCount};
 }
 ['new-font-alphabet','new-font-preview-input'].forEach(id=>$('#'+id)?.addEventListener('input',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;}));
 $('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.text;$('#new-font-note').textContent=result.ok?'Preview updated · '+result.lowerCount+' lowercase and '+result.upperCount+' uppercase glyphs detected.':'Paste a styled sample containing uppercase and lowercase letters.';});
@@ -152,7 +151,7 @@ $('#add-new-font')?.addEventListener('click',()=>{
  renderCustomFontOptions(id);
  const radio=document.querySelector('input[name="custom-font"][value="'+id+'"]');if(radio)radio.checked=true;
  $('#font-manager-enabled').checked=true;
- $('#new-font-note').textContent='Font sample added · '+result.totalMapped+'/52 Latin letters detected'+(result.unsupportedCount?' · '+result.unsupportedCount+' unsupported box/private-use glyph(s) cannot be converted':'')+'. Saving to dashboard…';$('#save-font-manager')?.click();
+ $('#new-font-note').textContent='Font sample added · '+result.totalMapped+'/62 letters and digits detected'+(result.unsupportedCount?' · '+result.unsupportedCount+' unsupported box/private-use glyph(s) cannot be converted':'')+'. Saving to dashboard…';$('#save-font-manager')?.click();
 });
 function openFontManager() {
   const modal=$('#font-manager-modal');
