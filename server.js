@@ -161,26 +161,33 @@ const FORMAT_LABELS = {
 };
 
 const CUSTOM_FONT_SAMPLES = [{"name":"Royal Symbols","sample":"●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●"},{"name":"Decorative Mix","sample":"(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔"},{"name":"Bold Stylish","sample":"[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]"},{"name":"Royal Decorative","sample":"𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥"},{"name":"Elegant Symbols","sample":"*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*"},{"name":"Soft Spaced","sample":"🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣"}];
+// Each font uses a distinct decorative Latin alphabet instead of the generic
+// mathematical-bold/italic blocks. Unmapped characters remain unchanged.
+const CUSTOM_FONT_ALPHABETS = {
+  1: 'ɑɓƈɗεғɠɦɩʝƙʟɱɳσρզɾʂƭυѵωχყʐ',
+  2: 'αЬςԁєғɢнιנκℓмησρզяѕтυνωχуz',
+  3: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
+  5: '𝛂𝛃𝛓𝛅𝛆𝛗𝛄𝛈𝛊𝛋𝛌𝛍𝛎𝛐𝛑𝛒𝛓𝛕𝛖𝛗𝛘𝛙𝛚𝛏𝛚𝛇',
+  6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
+};
+const CUSTOM_FONT_UPPER = {
+  1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
+  2: 'ΛβϹĐΞҒĢĦΙЈΚŁΜŇΘΡQЯЅΤЦѴШΧΥΖ',
+  3: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
+  5: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁𝛇',
+  6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
+};
 function applyCustomFont(text, fontId) {
   const id = Number(fontId);
   const value = String(text || '');
-  // Unicode alphabets are applied only to Latin letters; Hindi, punctuation and emoji remain intact.
-  const styles = {
-    1: { upper: 0x1D400, lower: 0x1D41A },
-    2: { upper: 0x1D434, lower: 0x1D44E },
-    3: { upper: 0x1D468, lower: 0x1D482 },
-    4: { upper: 0x1D56C, lower: 0x1D586 },
-    5: { upper: 0x1D504, lower: 0x1D51E },
-    6: { upper: 0x1D670, lower: 0x1D68A }
-  };
-  const style = styles[id];
-  if (!style) return value;
-  return [...value].map(ch => {
-    const code = ch.codePointAt(0);
-    if (code >= 65 && code <= 90) return String.fromCodePoint(style.upper + code - 65);
-    if (code >= 97 && code <= 122) return String.fromCodePoint(style.lower + code - 97);
-    return ch;
-  }).join('');
+  const lower = Array.from(CUSTOM_FONT_ALPHABETS[id] || '');
+  const upper = Array.from(CUSTOM_FONT_UPPER[id] || '');
+  if (lower.length !== 26 || upper.length !== 26) return value;
+  const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
+  const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
+  return [...value].map(ch => upperMap.get(ch) || lowerMap.get(ch) || ch).join('');
 }
 function applyPostingStyle(text, mode) {
   const manager = settings.fontManager || {};
