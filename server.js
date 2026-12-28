@@ -348,8 +348,12 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error?.message || 'Gemini HTTP ' + response.status);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const error = makeProviderError(data, 'Gemini HTTP ' + response.status);
+          markGeminiKeyFailure(key, error, response.status);
+          throw error;
+        }
         reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
       } else if (provider.includes('openai')) {
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -714,8 +718,8 @@ app.post('/api/content/upload', (req, res) => {
   });
 });
 app.post('/api/content/ocr', async (_req, res) => {
-  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
-  if (!geminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
+  const hasGeminiKey = settings.apiKeys.some(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
+  if (!hasGeminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में ACTIVE Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
   const pending = contentLibrary.filter(item => item.status === 'pending');
   let processed = 0, failed = 0;
   for (const item of pending) {
@@ -724,12 +728,10 @@ app.post('/api/content/ocr', async (_req, res) => {
       const buffer = fs.readFileSync(filePath);
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, and line breaks. Do not translate, rewrite, correct, summarize, or invent any words. Add only suitable emojis into the extracted caption: place one meaningful emoji after approximately every two words, consistently on every line. Select emojis that match the nearby words, joke punchline, poetic emotion, or image theme; avoid random filler and avoid repeating one emoji throughout. Keep all original words and their order unchanged; emojis are the only additions. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
-      });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const { data: payload } = await generateGeminiWithFailover({
+        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: buffer.toString('base64') } }] }],
+        generationConfig: { temperature: 0 }
+      }, 'Content OCR');
       const caption = String(payload.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim() || '');
       if (!caption || caption === '[NO_TEXT]') { item.status='no-text'; item.caption=''; }
       else { item.caption=caption; item.status='ready'; }
@@ -752,34 +754,15 @@ async function runContentPostingCycle() {
   contentPostingBusy = true;
   try {
     if (!item.caption) {
-      const geminiKeys = settings.apiKeys.filter(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
-      if (!geminiKeys.length) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
+      const geminiKeysAvailable = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+      if (!geminiKeysAvailable) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. Do not translate, rewrite, correct, summarize, or invent words. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      let payload = null, lastGeminiError = null;
-      for (const geminiKey of geminiKeys) {
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
-        });
-        const result = await response.json();
-        if (!response.ok) {
-          lastGeminiError = new Error(result.error?.message || 'Gemini OCR failed.');
-          if (response.status === 429 || /quota|resource_exhausted|rate.?limit/i.test(lastGeminiError.message)) {
-            console.warn('[Content] Gemini key quota/rate limit; trying next active key.');
-            continue;
-          }
-          throw lastGeminiError;
-        }
-        payload = result;
-        break;
-      }
-      if (!payload) {
-        const exhausted = new Error('सभी ' + geminiKeys.length + ' ACTIVE Gemini keys पर quota/rate limit आया। आखिरी त्रुटि: ' + String(lastGeminiError?.message||'Unknown error').slice(0,220));
-        exhausted.allGeminiKeysExhausted = true;
-        throw exhausted;
-      }
+      const { data: payload } = await generateGeminiWithFailover({
+        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: imageBuffer.toString('base64') } }] }],
+        generationConfig: { temperature: 0 }
+      }, 'Content photo extraction');
       const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
       item.caption = applyAiEmojiCadence(extracted);
@@ -905,8 +888,8 @@ async function runManualPostingCycle(){
 async function runAiPostingCycle(){
  if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- const key=settings.apiKeys.find(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
- if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;} if(!groups.length||!key)return;
+ const hasGeminiKey=settings.apiKeys.some(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
+ if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;} if(!groups.length||!hasGeminiKey)return;
  aiPostingBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
@@ -917,8 +900,10 @@ async function runAiPostingCycle(){
   const language='Hindi (Devanagari only; do not use Hinglish, Roman Hindi, or English)',kind=String(settings.aiType||'Auto choose');
   const recentExamples=recentAiCaptions.slice(-12).map((x,i)=>(i+1)+'. '+x).join('\n');
    const prompt='Carefully inspect the attached photo and create ONE fresh WhatsApp caption in '+language+'. Requested content mode: '+kind+'. If mode is Auto choose, first decide what best fits THIS photo: write a joke only when the scene naturally supports a genuinely funny, witty observation; otherwise write a meaningful, expressive Shayari. Do not force jokes onto every image and do not turn every image into a mirror/beauty/looks compliment. Describe or creatively connect to specific visible details, mood, activity, setting, colors, objects, or situation in this particular photo. Across a batch of different photos, make every caption substantially different in idea, angle, opening words, structure, and punchline/theme. Avoid generic repeated templates and never reuse or lightly rephrase these recent captions:\n'+(recentExamples||'None yet')+'\nWrite only natural, polished Hindi in Devanagari script with a clear joke setup/punchline when choosing a joke, or poetic imagery/emotion when choosing Shayari. Do not write Hinglish, Roman Hindi, or English. IMPORTANT EMOJI STYLE: in the actual Shayari/joke caption itself, place a semantically matching emoji after every two words (two words + one emoji), consistently on every line. Choose each emoji to match the exact meaning, emotion, object, scene, or poetic image in the nearby words; for example, nature words get nature emojis, romantic lines get fitting heart/flower emojis, and funny punchlines get laughing emojis. Do not use random or repetitive filler emojis, do not keep reusing the same emoji sequence across captions, and never insert emojis inside words. Keep the caption attractive and readable. Return only the caption. Do not mention AI, photo analysis, or add a watermark.';
-  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
-  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
+  const { data } = await generateGeminiWithFailover({
+   contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],
+   generationConfig:{temperature:0.8}
+  },'AI photo caption');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
@@ -1160,6 +1145,57 @@ function makeProviderError(data,fallback){
  error.quotaResetAt=quotaResetFromGeminiError(data);
  error.isQuotaError=/quota|resource_exhausted|rate.?limit|exceeded your current quota/i.test(error.message);
  return error;
+}
+function markGeminiKeyFailure(key, error, statusCode = 0) {
+  const quotaFailure = statusCode === 429 || error?.isQuotaError === true;
+  const invalidCredential = statusCode === 401;
+  if (!quotaFailure && !invalidCredential) return;
+  key.status = quotaFailure ? 'quota-exceeded' : 'invalid';
+  key.healthMessage = quotaFailure ? 'Quota limit reached' : 'Invalid API credential';
+  key.quotaResetAt = error?.quotaResetAt || null;
+  key.checkedAt = new Date().toISOString();
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+}
+async function generateGeminiWithFailover(requestBody, operation = 'Gemini request') {
+  const allKeys = (settings.apiKeys || []).filter(key =>
+    String(key.provider).toLowerCase().includes('gemini') && key.secret
+  );
+  const keys = allKeys.filter(key => key.status === 'active');
+  if (!keys.length) {
+    const error = new Error('No ACTIVE Gemini API key is available. Check API Manager.');
+    error.allGeminiKeysExhausted = allKeys.length > 0 && allKeys.every(key => key.status === 'quota-exceeded');
+    throw error;
+  }
+  const failures = [];
+  let quotaFailures = 0;
+  for (const key of keys) {
+    try {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = makeProviderError(data, operation + ' failed (HTTP ' + response.status + ').');
+        markGeminiKeyFailure(key, error, response.status);
+        if (response.status === 429 || error.isQuotaError) quotaFailures++;
+        failures.push(key.label + ': ' + error.message);
+        continue;
+      }
+      if (!data.candidates?.length) {
+        failures.push(key.label + ': Gemini returned no candidate.');
+        continue;
+      }
+      return { data, key };
+    } catch (error) {
+      failures.push(key.label + ': ' + String(error.message || error));
+    }
+  }
+  const error = new Error('All active Gemini keys failed for ' + operation + ': ' + failures.join(' | '));
+  error.allGeminiKeysExhausted = quotaFailures === keys.length;
+  throw error;
 }
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
