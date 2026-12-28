@@ -1235,7 +1235,7 @@ function validatePostingMode(mode) {
   if (mode === 'content') {
     if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
     if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
-    if (!contentLibrary.some(item => ['pending','ready','sending','error'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
+    if (!contentLibrary.some(item => ['pending','ready','sending','error','no-text'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
     return null;
   }
   if (mode === 'manual') { if(!photoLibrary.length)return 'Manual Photo Library खाली है।'; if(!manualTexts.length)return 'Manual Shayari/Jokes TXT खाली है।'; return null; }
@@ -1263,7 +1263,14 @@ app.patch('/api/modes/:mode', (req, res) => {
   const wasEnabled = !!settings.modes[mode];
   settings.modes[mode] = req.body.enabled;
   if (mode === 'content' && req.body.enabled && !wasEnabled) {
-    for (const item of contentLibrary) if (item.status === 'error') { item.status = item.caption ? 'ready' : 'pending'; delete item.nextRetryAt; }
+    for (const item of contentLibrary) {
+      // Retry no-text results on an explicit restart: OCR may miss readable text on a first pass.
+      if (item.status === 'error' || item.status === 'no-text') {
+        item.status = item.caption ? 'ready' : 'pending';
+        delete item.nextRetryAt;
+        delete item.error;
+      }
+    }
     writeContentLibrary(contentLibrary);
   }
   if(req.body.enabled)delete settings.modeStopReasons[mode];
