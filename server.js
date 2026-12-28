@@ -61,9 +61,16 @@ let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
 let funTexts = readJsonArray(FUN_TEXT_FILE);
 let funPhoto = (() => { try { return JSON.parse(fs.readFileSync(FUN_PHOTO_FILE,'utf8')); } catch { return null; } })();
 const writeFunPhoto = value => fs.writeFileSync(FUN_PHOTO_FILE,JSON.stringify(value,null,2),{mode:0o600});
-const funPhotoUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
-const mediaUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
-const contentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+const tempDiskStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
+  filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
+});
+const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
+const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\\/(jpeg|png|webp|gif)|video\\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
+const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+const removeTempFiles = files => {
+  for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
+};
 const photoUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
@@ -620,12 +627,12 @@ app.post('/api/fun/photo',(req,res)=>{
      try{
        const ext=({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif' })[req.file.mimetype]||'.jpg';
        const filename='fun-'+crypto.randomUUID()+ext;
-       await fs.promises.writeFile(path.join(FUN_DIR,filename),req.file.buffer);
+       await fs.promises.rename(req.file.path,path.join(FUN_DIR,filename));
        if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true});
        funPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,addedAt:new Date().toISOString()};
        writeFunPhoto(funPhoto);
        res.json({ok:true,photo:{name:funPhoto.name}});
-     }catch(e){res.status(500).json({error:e.message||'Could not save Fun photo.'});}
+     }catch(e){if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});res.status(500).json({error:e.message||'Could not save Fun photo.'});}
    });
  });
 app.delete('/api/fun/photo',async(_req,res)=>{
@@ -658,24 +665,27 @@ app.delete('/api/content/library', (_req, res) => {
 });
 app.post('/api/content/upload', (req, res) => {
   contentUpload.array('photos', 100)(req, res, (error) => {
-    if (error) return res.status(400).json({ error: error.message || 'Upload failed.' });
+    if (error) { removeTempFiles(req.files); return res.status(400).json({ error: error.message || 'Upload failed.' }); }
     const added = [], duplicates = [];
     const batchHashes = new Set();
-    for (const file of (req.files || [])) {
-      const hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
-      if (batchHashes.has(hash)) { duplicates.push(file.originalname); continue; }
-      batchHashes.add(hash);
-      const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
-      const id = crypto.randomUUID();
-      const filename = hash + '-' + id + ext;
-      try {
-        fs.writeFileSync(path.join(CONTENT_DIR, filename), file.buffer);
+    try {
+      for (const file of (req.files || [])) {
+        const buffer = fs.readFileSync(file.path);
+        const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+        if (batchHashes.has(hash)) { duplicates.push(file.originalname); continue; }
+        batchHashes.add(hash);
+        const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
+        const id = crypto.randomUUID();
+        const filename = hash + '-' + id + ext;
+        fs.writeFileSync(path.join(CONTENT_DIR, filename), buffer);
         const item = { id, hash, filename, caption: '', status: 'pending', addedAt: new Date().toISOString() };
         contentLibrary.push(item); added.push(item.id);
-      } catch {}
-    }
-    writeContentLibrary(contentLibrary);
-    res.json({ ok: true, added: added.length, duplicates: duplicates.length, total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
+      }
+      writeContentLibrary(contentLibrary);
+      res.json({ ok: true, added: added.length, duplicates: duplicates.length, total: contentLibrary.length, pending: contentLibrary.filter(x => x.status === 'pending').length });
+    } catch (saveError) {
+      res.status(500).json({error:saveError.message||'Could not save Content uploads.'});
+    } finally { removeTempFiles(req.files); }
   });
 });
 app.post('/api/content/ocr', async (_req, res) => {
@@ -799,17 +809,22 @@ app.delete('/api/manual/texts', (_req,res)=>{const removed=manualTexts.length;ma
 app.get('/api/media/library',(_req,res)=>res.json({total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length}));
 app.post('/api/media/upload',(req,res)=>{
   mediaUpload.array('media',100)(req,res,error=>{
-    if(error)return res.status(400).json({error:error.message||'Media upload failed.'});
+    if(error){removeTempFiles(req.files);return res.status(400).json({error:error.message||'Media upload failed.'});}
     const seen=new Set(mediaLibrary.map(x=>x.hash));let added=0,duplicates=0;
-    for(const file of req.files||[]){
-      const hash=crypto.createHash('sha256').update(file.buffer).digest('hex');
-      if(seen.has(hash)){duplicates++;continue;} seen.add(hash);
-      const ext=path.extname(file.originalname).toLowerCase().slice(0,8)|| (file.mimetype.startsWith('video/')?'.mp4':'.jpg');
-      const filename=hash+ext;fs.writeFileSync(path.join(MEDIA_DIR,filename),file.buffer);
-      mediaLibrary.push({id:crypto.randomUUID(),hash,filename,kind:file.mimetype.startsWith('video/')?'video':'image',mime:file.mimetype,status:'queued',sentGroups:[],addedAt:new Date().toISOString()});added++;
-    }
-    writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
-    res.json({ok:true,added,duplicates,total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length});
+    try {
+      for(const file of req.files||[]){
+        const buffer=fs.readFileSync(file.path);
+        const hash=crypto.createHash('sha256').update(buffer).digest('hex');
+        if(seen.has(hash)){duplicates++;continue;} seen.add(hash);
+        const ext=path.extname(file.originalname).toLowerCase().slice(0,8)|| (file.mimetype.startsWith('video/')?'.mp4':'.jpg');
+        const filename=hash+ext;fs.writeFileSync(path.join(MEDIA_DIR,filename),buffer);
+        mediaLibrary.push({id:crypto.randomUUID(),hash,filename,kind:file.mimetype.startsWith('video/')?'video':'image',mime:file.mimetype,status:'queued',sentGroups:[],addedAt:new Date().toISOString()});added++;
+      }
+      writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
+      res.json({ok:true,added,duplicates,total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length});
+    } catch(saveError) {
+      res.status(500).json({error:saveError.message||'Could not save Media uploads.'});
+    } finally { removeTempFiles(req.files); }
   });
 });
 app.delete('/api/media/library',async(_req,res)=>{
