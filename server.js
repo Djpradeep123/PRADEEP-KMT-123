@@ -981,7 +981,7 @@ app.get('/api/settings', (_req, res) => {
       settings.postingGapUpdatedAt = disk.postingGapUpdatedAt || null;
     }
   } catch {}
-  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, status: item.status || 'not-verified', healthMessage:item.healthMessage || '', quotaResetAt:item.quotaResetAt || null, checkedAt:item.checkedAt || null })) };
+  const safe = { ...settings, apiKeys: settings.apiKeys.map((item) => ({ id: item.id, label: item.label, provider:item.provider, projectId:item.projectId || '', status: item.status || 'not-verified', healthMessage:item.healthMessage || '', quotaResetAt:item.quotaResetAt || null, checkedAt:item.checkedAt || null })) };
   res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
   res.json(safe);
 });
@@ -1022,16 +1022,23 @@ async function verifyProviderKey(provider, secret) {
 app.post('/api/keys', async (req, res) => {
   const provider = String(req.body?.provider || '').trim().slice(0, 40);
   const secret = String(req.body?.secret || '').trim();
+  const isGemini = provider.toLowerCase().includes('gemini');
+  const projectId = String(req.body?.projectId || '').trim().toLowerCase().slice(0, 128);
   if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
-  if (settings.apiKeys.some(item => item.secret === secret)) return res.status(409).json({ error: 'यह API key पहले से जुड़ी हुई है।' });
-  const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
+  if (isGemini && !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)) return res.status(400).json({ error: 'Gemini के लिए Google Cloud Project ID जरूरी है। Project ID डालें ताकि उसी project की दूसरी key reject हो सके।' });
+  if (settings.apiKeys.some(item => item.secret === secret)) return res.status(409).json({ error: 'DUPLICATE KEY: यह exact API key पहले से जुड़ी हुई है। इसे दोबारा add नहीं किया गया।' });
+  if (isGemini && settings.apiKeys.some(item => String(item.provider).toLowerCase().includes('gemini') && String(item.projectId || '').toLowerCase() === projectId)) {
+    const existing = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && String(item.projectId || '').toLowerCase() === projectId);
+    return res.status(409).json({ error: 'SAME PROJECT DUPLICATE: इस Google Cloud Project की key पहले से मौजूद है (' + (existing.label || 'Gemini key') + ')। एक project से केवल एक Gemini key add होगी।' });
+  }
+  const prefix = isGemini ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
   const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
   let status = 'unverified', healthMessage = '', quotaResetAt = null;
   try { status = await verifyProviderKey(provider, secret); }
   catch (error) { status = error.isQuotaError ? 'quota-exceeded' : 'invalid'; healthMessage = error.isQuotaError ? 'Quota limit reached' : String(error.message || 'Verification failed').slice(0, 180); quotaResetAt = error.quotaResetAt || null; }
-  const item = { id: crypto.randomUUID(), provider, label, secret, status, healthMessage, quotaResetAt, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+  const item = { id: crypto.randomUUID(), provider, label, secret, projectId: isGemini ? projectId : '', status, healthMessage, quotaResetAt, checkedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
   settings.apiKeys.push(item); settings.updatedAt = new Date().toISOString(); writeSettings(settings);
-  res.json({ ok: true, key: { id:item.id, provider:item.provider, label:item.label, status:item.status, healthMessage:item.healthMessage } });
+  res.json({ ok: true, key: { id:item.id, provider:item.provider, label:item.label, projectId:item.projectId, status:item.status, healthMessage:item.healthMessage } });
 });
 app.post('/api/keys/:id/check', async (req, res) => {
   const item = settings.apiKeys.find(key => key.id === req.params.id);
