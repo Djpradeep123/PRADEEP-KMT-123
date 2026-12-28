@@ -121,7 +121,7 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.fontManager = {
   enabled: settings.fontManager?.enabled === true,
-  fontId: /^[1-7]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  fontId: /^[1-8]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : []
@@ -184,7 +184,8 @@ const CUSTOM_FONT_ALPHABETS = {
   4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
   5: '𝛂𝛃𝛓𝛅𝛆𝛗𝛄𝛈𝛊𝛋𝛌𝛍𝛎𝛐𝛑𝛒𝛓𝛕𝛖𝛗𝛘𝛙𝛚𝛏𝛚𝛇',
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
-  7: 'ɑ𝛃ϲᑯᥱғɠɦ𝛊ʝƙʟᴍɴ𝚘ρզʀ𝛓ᴛᴜѵᴡ𝛘ʏ𝛇'
+  7: 'ɑ𝛃ϲᑯᥱғɠɦ𝛊ʝƙʟᴍɴ𝚘ρզʀ𝛓ᴛᴜѵᴡ𝛘ʏ𝛇',
+  8: 'ɑɓƈ∂єғɠнɩʝƙℓмησρզɼƨƭυѵωχყʐ'
 };
 const CUSTOM_FONT_UPPER = {
   1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
@@ -193,7 +194,8 @@ const CUSTOM_FONT_UPPER = {
   4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
   5: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
-  7: 'ᗅᗷᑕᗪᗴᖴᘜᕼᓰᒍᛕᒪᗰᑎ〇ᑭႳᖇᔑᎢᑌᐯᗯ᙭ᖻᘔ'
+  7: 'ᗅᗷᑕᗪᗴᖴᘜᕼᓰᒍᛕᒪᗰᑎ〇ᑭႳᖇᔑᎢᑌᐯᗯ᙭ᖻᘔ',
+  8: '🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿'
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
@@ -205,7 +207,7 @@ function applyCustomFont(text, fontId) {
     : Array.from(String(input ?? ''));
   const lower = splitGlyphs(lowerText);
   const upper = splitGlyphs(upperText);
-  if (!/^[1-7]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^[1-8]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
@@ -221,7 +223,7 @@ function applyPostingStyle(text, mode) {
   // overwrite the legacy Self Chat selection when L is switched OFF.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    if (/^[1-7]$/.test(fontId)) {
+    if (/^[1-8]$/.test(fontId)) {
       let styled = applyCustomFont(value, fontId);
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
@@ -1107,8 +1109,8 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^[1-7]$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the seven built-in fonts.' });
+    if (!/^[1-8]$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the eight built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
