@@ -570,7 +570,6 @@ async function renderApiKeys(){
    const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
    const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
    const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
-   const project=document.createElement('div');project.className='api-key-provider';project.textContent=key.projectId?'Google Project: '+key.projectId:(String(key.provider||'').toLowerCase().includes('gemini')?'Google Project: not recorded (legacy key)':'');
    const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.label==='ACTIVE'?'CURRENT ACTIVE KEY · '+status.hint:status.hint;
    const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
    const actions=document.createElement('div');actions.className='api-key-actions';
@@ -578,7 +577,7 @@ async function renderApiKeys(){
    check.addEventListener('click',async()=>{check.disabled=true;check.textContent='Checking…';try{const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}),dd=await rr.json();if(!rr.ok)throw new Error(dd.error||'Check failed');await renderApiKeys();}catch{showToast('Key check नहीं हो पाया। बाद में फिर कोशिश करें।','error');check.disabled=false;check.textContent='Check';}});
    const remove=document.createElement('button');remove.type='button';remove.className='danger-button';remove.textContent='Remove';
    remove.addEventListener('click',async()=>{if(!await showConfirm({title:'Remove API key?',message:'इस key का इस्तेमाल AI फीचर्स नहीं कर पाएँगे।',confirmText:'Remove',danger:true}))return;const rr=await fetch('/api/keys/'+encodeURIComponent(key.id),{method:'DELETE'}),result=await rr.json();if(!rr.ok){showToast(result.error||'Remove failed','error');return;}await loadSettings();await renderApiKeys();});
-   actions.append(check,remove);row.append(top,provider);if(project.textContent)row.append(project);row.append(hint,timer,actions);list.append(row);
+   actions.append(check,remove);row.append(top,provider);row.append(hint,timer,actions);list.append(row);
   });
   const active=keys.filter(k=>k.status==='active').length,problem=keys.filter(k=>['invalid','quota-exceeded','needs-attention'].includes(String(k.status||'').toLowerCase())).length;
   $('#api-total').textContent=keys.length;$('#api-active').textContent=active;$('#api-problem').textContent=problem;$('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
@@ -588,14 +587,11 @@ async function renderApiKeys(){
 $('#add-api').addEventListener('click', async () => {
   const provider = $('#api-provider').value;
   const secret = $('#api-secret').value.trim();
-  const projectId = ($('#api-project-id')?.value || '').trim();
   if (!secret) { $('#api-note').textContent = 'API key पेस्ट करें।'; return; }
-  if (provider.toLowerCase().includes('gemini') && !projectId) { $('#api-note').textContent = 'Gemini के लिए Google Cloud Project ID भी डालें।'; return; }
   try {
-    const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret,projectId})});
+    const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret})});
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not save API key.');
     $('#api-secret').value = '';
-    if ($('#api-project-id')) $('#api-project-id').value = '';
     $('#api-note').textContent = d.key.status==='active' ? 'API key verify हो गई और ACTIVE है।' : (d.key.status==='invalid' ? 'Key सेव है, लेकिन verification में समस्या आई। नीचे status देखें।' : 'Key सेव है, लेकिन automatic verification उपलब्ध नहीं है।');
     await loadSettings(); await renderApiKeys(); showToast(d.key.status==='active'?'API key verified and active.':'API key saved; check its status.');
   } catch (error) { $('#api-note').textContent = error.message; }
