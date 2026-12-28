@@ -402,6 +402,10 @@ async function handleSelfChatFormatCommand(sock, message) {
 
 let waSocket = null;
 let waStatus = { connected: false, state: 'disconnected', phone: null, lastError: null };
+let manuallyDisconnected = false;
+let networkRecoveryPending = false;
+let restoreInProgress = false;
+let networkCheckInProgress = false;
 const waHealth={connectedSince:null,reconnects:0,sendSuccess:0,sendErrors:0,lastActivity:null,lastDisconnect:null};
 app.get('/api/whatsapp/health',(_req,res)=>{
  const connected=!!waStatus.connected;
@@ -1259,16 +1263,43 @@ let restoreAttempt = 0;
 let reconnectTimer = null;
 function scheduleWhatsAppReconnect(reason = 'connection lost') {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-  waStatus = {
-    ...waStatus,
-    connected: false,
-    state: 'disconnected',
-    lastError: reason
-  };
-  console.warn('[WhatsApp] Automatic reconnect is disabled. Manual reconnect is required:', reason);
+  if (manuallyDisconnected) {
+    networkRecoveryPending = false;
+    waStatus = { ...waStatus, connected: false, state: 'disconnected', lastError: null };
+    console.log('[WhatsApp] Manual disconnect is active; automatic recovery remains stopped.');
+    return;
+  }
+  networkRecoveryPending = true;
+  waStatus = { ...waStatus, connected: false, state: 'waiting-network', lastError: reason };
+  console.warn('[WhatsApp] Waiting for internet. The saved session will resume automatically when the network returns:', reason);
+}
+async function hasInternetConnection() {
+  try {
+    const response = await fetch('https://www.google.com/generate_204', {
+      method: 'GET',
+      signal: AbortSignal.timeout(5000),
+      cache: 'no-store'
+    });
+    return response.ok || response.status === 204 || response.status === 200;
+  } catch { return false; }
+}
+async function monitorNetworkRecovery() {
+  if (networkCheckInProgress || !networkRecoveryPending || manuallyDisconnected || waSocket || pairingInProgress) return;
+  networkCheckInProgress = true;
+  try {
+    if (!(await hasInternetConnection())) {
+      if (waStatus.state !== 'waiting-network') waStatus = { ...waStatus, connected: false, state: 'waiting-network' };
+      return;
+    }
+    console.log('[WhatsApp] Internet is available again; restoring the existing saved session.');
+    await restoreWhatsAppSession();
+  } finally {
+    networkCheckInProgress = false;
+  }
 }
 async function restoreWhatsAppSession() {
-  if (waSocket || pairingInProgress) return;
+  if (waSocket || pairingInProgress || restoreInProgress || manuallyDisconnected) return;
+  restoreInProgress = true;
   try {
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
     if (!state.creds.registered) {
@@ -1302,6 +1333,7 @@ async function restoreWhatsAppSession() {
         bindGroupsToWhatsAppAccount(sock.user?.id);
         waHealth.connectedSince=Date.now();
         restoreAttempt = 0;
+        networkRecoveryPending = false;
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         let profilePic = null;
         try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
@@ -1323,10 +1355,10 @@ async function restoreWhatsAppSession() {
         const message = `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`;
         // Network loss (408), stream restart (515), and other transient errors
         // must retry. Only an explicit WhatsApp logout (401) requires relinking.
-        const requiresManualLogin = code === DisconnectReason.loggedOut;
+        const requiresManualLogin = code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden;
         waStatus = {
           connected: false,
-          state: requiresManualLogin ? 'disconnected' : 'reconnecting',
+          state: requiresManualLogin ? 'disconnected' : 'waiting-network',
           phone: waStatus.phone || null,
           name: waStatus.name || null,
           profilePic: waStatus.profilePic || null,
@@ -1342,13 +1374,19 @@ async function restoreWhatsAppSession() {
     });
   } catch (error) {
     waSocket = null;
-    const message = 'Saved WhatsApp session reconnect failed: ' + error.message;
-    waStatus = { ...waStatus, connected: false, state: 'disconnected', lastError: message };
-    console.error('[WhatsApp] Initial session restore failed. Automatic reconnect is disabled:', error.message);
+    const message = 'Saved WhatsApp session restore failed: ' + error.message;
+    if (!manuallyDisconnected) {
+      networkRecoveryPending = true;
+      waStatus = { ...waStatus, connected: false, state: 'waiting-network', lastError: message };
+    }
+    console.error('[WhatsApp] Session restore failed; will wait for network recovery:', error.message);
+  } finally {
+    restoreInProgress = false;
   }
 }
 
 app.post('/api/whatsapp/pair', async (req, res) => {
+  manuallyDisconnected = false;
   const raw = String(req.body?.phone || '');
   const phone = raw.replace(/[^0-9]/g, '');
   if (phone.length < 8 || phone.length > 15) {
@@ -1372,6 +1410,8 @@ app.post('/api/whatsapp/pair', async (req, res) => {
 });
 
 app.post('/api/whatsapp/disconnect', async (_req, res) => {
+  manuallyDisconnected = true;
+  networkRecoveryPending = false;
   try {
     // Keep a private local recovery copy before an explicit user-requested reset.
     const backupRoot = path.join(__dirname, '.session-backups');
@@ -1417,6 +1457,9 @@ app.post('/api/whatsapp/disconnect', async (_req, res) => {
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`PRADEEP-KMT-123 dashboard running on port ${PORT}`);
   restoreWhatsAppSession();
+  // Check connectivity quietly. Reuse the saved session only after internet returns;
+  // an explicit user disconnect always takes priority and never auto-pairs.
+  setInterval(monitorNetworkRecovery, 10000);
   setInterval(runContentPostingCycle, 3000);
   setInterval(runManualPostingCycle, 3000);
   setInterval(runAiPostingCycle, 3000);
