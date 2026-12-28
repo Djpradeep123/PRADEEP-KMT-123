@@ -80,7 +80,7 @@ const defaults = {
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 50,
   watermark: '',
   postFormat: '',
-  fontManager: { enabled: false, fontId: 1, formats: [] },
+  fontManager: { enabled: false, fontId: '1', formats: [], fonts: [] },
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
@@ -180,10 +180,14 @@ const CUSTOM_FONT_UPPER = {
   6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
 };
 function applyCustomFont(text, fontId) {
-  const id = Number(fontId);
+  const id = String(fontId ?? '');
+  const savedFonts = Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : [];
+  const custom = savedFonts.find(font => String(font.id) === id);
+  const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
+  const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
   const value = String(text || '');
-  const lower = Array.from(CUSTOM_FONT_ALPHABETS[id] || '');
-  const upper = Array.from(CUSTOM_FONT_UPPER[id] || '');
+  const lower = Array.from(lowerText);
+  const upper = Array.from(upperText);
   if (lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
@@ -194,7 +198,7 @@ function applyPostingStyle(text, mode) {
   let value = String(text || '');
   // L Font Manager is an independent override. When enabled, ONLY its own
   // font and selected formats apply; legacy B/I/M/F/Q/H/N modes stay dormant.
-  if (manager.enabled === true && Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6) {
+  if (manager.enabled === true && (Array.isArray(manager.fonts) && manager.fonts.some(font => String(font.id) === String(manager.fontId)) || Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6)) {
     value = applyCustomFont(value, manager.fontId);
     const formats = Array.isArray(manager.formats) ? manager.formats : [];
     for (const format of formats) if (FORMAT_LABELS[format]) value = applySelfChatFormat(value, format);
@@ -1041,20 +1045,33 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 
 app.put('/api/font-manager', (req, res) => {
   try {
-    const fontId = Number(req.body?.fontId);
+    const fontId = String(req.body?.fontId ?? '1');
     const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
-    if (!Number.isInteger(fontId) || fontId < 1 || fontId > 6) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
-    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats };
+    const fonts = Array.isArray(req.body?.fonts) ? req.body.fonts : (Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : []);
+    if (fonts.length > 100) return res.status(400).json({ ok:false, error:'Maximum 100 custom fonts allowed.' });
+    const cleanFonts = fonts.map((font, index) => {
+      const id = String(font?.id || '').trim();
+      const name = String(font?.name || '').trim().slice(0,48);
+      const lower = String(font?.lower || '');
+      const upper = String(font?.upper || '');
+      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || Array.from(lower).length !== 26 || Array.from(upper).length !== 26) throw new Error('Each custom font needs a name and exactly 26 lowercase and 26 uppercase characters.');
+      return { id, name, lower, upper, sample:String(font?.sample || '').slice(0,500) };
+    });
+    if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
+    const validBuiltIn = /^[1-6]$/.test(fontId);
+    const validCustom = cleanFonts.some(font => font.id === fontId);
+    if (!validBuiltIn && !validCustom) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
+    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats, fonts: cleanFonts };
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const saved = persisted.fontManager;
-    if (!saved || saved.enabled !== settings.fontManager.enabled || Number(saved.fontId) !== fontId || !Array.isArray(saved.formats)) throw new Error('Font settings could not be verified on disk.');
+    if (!saved || saved.enabled !== settings.fontManager.enabled || String(saved.fontId) !== fontId || !Array.isArray(saved.formats) || !Array.isArray(saved.fonts) || saved.fonts.length !== cleanFonts.length) throw new Error('Font settings could not be verified on disk.');
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ ok: true, fontManager: saved });
   } catch (error) {
     console.error('[Font Manager] Save failed:', error.message);
-    res.status(500).json({ ok: false, error: 'Font settings could not be saved. Check server storage permissions.' });
+    res.status(400).json({ ok: false, error: error.message || 'Font settings could not be saved.' });
   }
 });
 
