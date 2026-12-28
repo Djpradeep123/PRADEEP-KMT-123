@@ -150,7 +150,7 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.fontManager = {
   enabled: settings.fontManager?.enabled === true,
-  fontId: /^[1-9]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  fontId: /^(?:[1-9]|1[0-2])$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : []
