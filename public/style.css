@@ -286,3 +286,5 @@ body.modal-open{overflow:hidden}
 .api-key-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:3px}
 .api-key-actions button{min-height:36px;padding:7px 13px;border-radius:10px;font-size:12px}
 .api-key-actions .danger-button{background:rgba(190,65,75,.16);color:#ffabb2;border:1px solid rgba(220,90,100,.18)}
+
+.api-key-countdown{margin:0;color:#ffd27a;font-size:13px;font-weight:750;font-variant-numeric:tabular-nums}
