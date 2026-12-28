@@ -186,8 +186,11 @@ function applyCustomFont(text, fontId) {
   const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
   const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
   const value = String(text || '');
-  const lower = Array.from(lowerText);
-  const upper = Array.from(upperText);
+  const splitGlyphs = value => typeof Intl.Segmenter !== 'undefined'
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].map(item => item.segment)
+    : Array.from(String(value || ''));
+  const lower = splitGlyphs(lowerText);
+  const upper = splitGlyphs(upperText);
   if (lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
@@ -1064,7 +1067,10 @@ app.put('/api/font-manager', (req, res) => {
       const name = String(font?.name || '').trim().slice(0,48);
       const lower = String(font?.lower || '');
       const upper = String(font?.upper || '');
-      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || Array.from(lower).length !== 26 || Array.from(upper).length !== 26) throw new Error('Each custom font needs a name and exactly 26 lowercase and 26 uppercase characters.');
+      const countGlyphs = value => typeof Intl.Segmenter !== 'undefined'
+        ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].length
+        : Array.from(String(value || '')).length;
+      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || countGlyphs(lower) !== 26 || countGlyphs(upper) !== 26) throw new Error('Each custom font needs 26 lowercase and 26 uppercase styled letters.');
       return { id, name, lower, upper, sample:String(font?.sample || '').slice(0,500) };
     });
     if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
