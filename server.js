@@ -385,6 +385,27 @@ let pairingInProgress = false;
 let controlBusy = false;
 const CONTROL_PROCESS = 'pradeep-kmt-123';
 const runCommand = (cmd, args, timeout=60000) => execFileAsync(cmd, args, {cwd:__dirname, timeout, maxBuffer:1048576});
+
+// Prepare every outgoing photo as a JPEG and attach an explicit WhatsApp preview thumbnail.
+async function prepareWhatsAppImage(input) {
+  const dir = path.join(TEMP_UPLOAD_DIR, 'wa-' + crypto.randomUUID());
+  await fs.promises.mkdir(dir, {recursive:true});
+  const source = path.join(dir, 'source.bin');
+  const full = path.join(dir, 'image.jpg');
+  const thumb = path.join(dir, 'thumbnail.jpg');
+  try {
+    await fs.promises.writeFile(source, Buffer.isBuffer(input) ? input : Buffer.from(input));
+    const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+    await execFileAsync(ffmpeg, ['-hide_banner','-loglevel','error','-y','-i',source,'-frames:v','1','-vf','scale=1600:1600:force_original_aspect_ratio=decrease','-q:v','3','-map_metadata','-1',full], {cwd:__dirname,timeout:60000,maxBuffer:2*1024*1024});
+    await execFileAsync(ffmpeg, ['-hide_banner','-loglevel','error','-y','-i',full,'-frames:v','1','-vf','scale=320:320:force_original_aspect_ratio=decrease','-q:v','5',thumb], {cwd:__dirname,timeout:60000,maxBuffer:2*1024*1024});
+    const image = await fs.promises.readFile(full);
+    const jpegThumbnail = await fs.promises.readFile(thumb);
+    if (!image.length || !jpegThumbnail.length) throw new Error('JPEG image or WhatsApp thumbnail is empty.');
+    return {image, jpegThumbnail};
+  } finally {
+    await fs.promises.rm(dir,{recursive:true,force:true}).catch(()=>{});
+  }
+}
 async function pm2Info() {
   try { const r=await runCommand('pm2',['jlist']); const list=JSON.parse(r.stdout||'[]'); const p=list.find(x=>x.name===CONTROL_PROCESS); return {running:p?.pm2_env?.status==='online',status:p?.pm2_env?.status||'stopped'}; }
   catch(e) { return {running:false,status:'pm2-unavailable',error:e.message}; }
@@ -584,7 +605,7 @@ async function runContentPostingCycle() {
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
-      try{await waSocket.sendMessage(groupId, { image: imageBuffer, caption });waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
+      try{const prepared=await prepareWhatsAppImage(imageBuffer);await waSocket.sendMessage(groupId,{image:prepared.image,mimetype:'image/jpeg',jpegThumbnail:prepared.jpegThumbnail,caption});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
       item.sentGroups.push(groupId);
       writeContentLibrary(contentLibrary);
       const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
@@ -649,6 +670,7 @@ let aiQueue=readJsonArray(AI_QUEUE_FILE);
 const recentAiCaptions=[]; // in-memory only; no permanent caption archive
 async function sendQueueItemToGroups(item,payload,groups,mode){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
+  if(payload?.image){const prepared=await prepareWhatsAppImage(payload.image);payload={...payload,image:prepared.image,mimetype:'image/jpeg',jpegThumbnail:prepared.jpegThumbnail};}
   for(const groupId of groups){
     if(item.sentGroups.includes(groupId))continue;
     if(!settings.modes[mode]||!waStatus.connected||!waSocket)break;
