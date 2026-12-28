@@ -80,7 +80,6 @@ const photoUpload = multer({
   limits: { fileSize: 15 * 1024 * 1024, files: 100 },
   fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, and HEIC photos are allowed.'))
 });
-app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
 
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
@@ -274,6 +273,53 @@ function addBotEvent(type, message) {
   if (liveBotEvents.length > 60) liveBotEvents.length = 60;
   console.log('[Live] ' + type + ': ' + message);
 }
+// Security headers are safe for this local dashboard and do not change its UI behavior.
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+app.use(express.json({ limit: '2mb' }));
+
+// Keep API responses out of browser/proxy caches: they can contain account and
+// configuration metadata even though API secrets are deliberately redacted.
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  next();
+});
+
+// Reject cross-site state changes and DNS-rebinding hostnames. This dashboard
+// intentionally binds only to loopback; allow only its loopback origins.
+// Requests without Origin remain usable by trusted local CLI tools, but
+// Fetch Metadata still blocks browser requests explicitly marked cross-site.
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const fetchSite = String(req.get('sec-fetch-site') || '').toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return res.status(403).json({ error: 'Cross-site dashboard requests are not allowed.' });
+  }
+  const origin = req.get('origin');
+  if (!origin) return next();
+  try {
+    const parsed = new URL(origin);
+    const requestHost = String(req.get('host') || '').toLowerCase();
+    const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+    const isLocalOrigin = parsed.protocol === 'http:' && localHosts.has(parsed.hostname.toLowerCase());
+    if (!isLocalOrigin || parsed.host.toLowerCase() !== requestHost) {
+      return res.status(403).json({ error: 'Only the local dashboard origin is allowed.' });
+    }
+    return next();
+  } catch {
+    return res.status(403).json({ error: 'Invalid request origin.' });
+  }
+});
+
+app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
+
 app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
 function getIncomingMessageText(message) {
   const body = message?.message || {};
@@ -559,53 +605,6 @@ async function pm2Info() {
   try { const r=await runCommand('pm2',['jlist']); const list=JSON.parse(r.stdout||'[]'); const p=list.find(x=>x.name===CONTROL_PROCESS); return {running:p?.pm2_env?.status==='online',status:p?.pm2_env?.status||'stopped'}; }
   catch(e) { return {running:false,status:'pm2-unavailable',error:e.message}; }
 }
-
-// Security headers are safe for this local dashboard and do not change its UI behavior.
-app.disable('x-powered-by');
-app.use((_req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.set('X-Frame-Options', 'DENY');
-  res.set('Referrer-Policy', 'no-referrer');
-  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  next();
-});
-
-app.use(express.json({ limit: '2mb' }));
-
-// Keep API responses out of browser/proxy caches: they can contain account and
-// configuration metadata even though API secrets are deliberately redacted.
-app.use('/api', (req, res, next) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  next();
-});
-
-// Reject cross-site state changes and DNS-rebinding hostnames. This dashboard
-// intentionally binds only to loopback; allow only its loopback origins.
-// Requests without Origin remain usable by trusted local CLI tools, but
-// Fetch Metadata still blocks browser requests explicitly marked cross-site.
-app.use('/api', (req, res, next) => {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  const fetchSite = String(req.get('sec-fetch-site') || '').toLowerCase();
-  if (fetchSite === 'cross-site') {
-    return res.status(403).json({ error: 'Cross-site dashboard requests are not allowed.' });
-  }
-  const origin = req.get('origin');
-  if (!origin) return next();
-  try {
-    const parsed = new URL(origin);
-    const requestHost = String(req.get('host') || '').toLowerCase();
-    const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-    const isLocalOrigin = parsed.protocol === 'http:' && localHosts.has(parsed.hostname.toLowerCase());
-    if (!isLocalOrigin || parsed.host.toLowerCase() !== requestHost) {
-      return res.status(403).json({ error: 'Only the local dashboard origin is allowed.' });
-    }
-    return next();
-  } catch {
-    return res.status(403).json({ error: 'Invalid request origin.' });
-  }
-});
-
-app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/library/manual', (_req, res) => {
   res.json({ items: photoLibrary, total: photoLibrary.length });
