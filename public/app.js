@@ -119,6 +119,7 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
+    $('#self-chat-format-select').value = ['B','I','M','F','Q','H','N'].includes(String(data.postFormat || '').toUpperCase()) ? String(data.postFormat).toUpperCase() : '';
     const fontId = /^(?:[1-9]|1[0-2])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
@@ -151,7 +152,8 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
-      formats: $$('.font-format-choice:checked').map(input => input.value)
+      formats: $('.font-format-choice:checked').map(input => input.value),
+      postFormat: $('#self-chat-format-select').value
     };
     const response = await fetch('/api/font-manager', {
       method: 'PUT',
@@ -166,10 +168,11 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const fm = saved.fontManager || {};
     const stable = value => JSON.stringify(value);
     if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
-        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
-      throw new Error('Server did not confirm the selected font settings.');
+        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort()) ||
+        String(saved.postFormat || '') !== payload.postFormat) {
+      throw new Error('Server did not confirm the selected font and Self Chat formatting settings.');
     }
-    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' formatting option(s).';
+    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s) · Self Chat: ' + (payload.postFormat || 'Normal') + '.';
     showToast('L Font Manager settings saved.', 'success');
   } catch (error) {
     note.textContent = 'Save failed: ' + error.message;

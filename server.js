@@ -1322,22 +1322,28 @@ app.put('/api/font-manager', (req, res) => {
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
       : [];
+    const postFormat = String(req.body?.postFormat ?? settings.postFormat ?? '').trim().toUpperCase();
+    if (postFormat && !['B','I','M','F','Q','H','N'].includes(postFormat)) {
+      return res.status(400).json({ ok: false, error: 'Choose a valid Self Chat formatting style.' });
+    }
     settings.fontManager = {
       enabled: req.body?.enabled === true,
       fontId,
       formats
     };
+    settings.postFormat = postFormat;
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const saved = persisted.fontManager;
     if (!saved || saved.enabled !== settings.fontManager.enabled ||
         String(saved.fontId) !== fontId || !Array.isArray(saved.formats) ||
-        JSON.stringify([...saved.formats].sort()) !== JSON.stringify([...formats].sort())) {
+        JSON.stringify([...saved.formats].sort()) !== JSON.stringify([...formats].sort()) ||
+        String(persisted.postFormat || '') !== postFormat) {
       throw new Error('Font settings could not be verified on disk.');
     }
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.json({ ok: true, fontManager: saved });
+    res.json({ ok: true, fontManager: saved, postFormat: persisted.postFormat || '' });
   } catch (error) {
     console.error('[Font Manager] Save failed:', error.message);
     res.status(400).json({ ok: false, error: error.message || 'Font settings could not be saved.' });
