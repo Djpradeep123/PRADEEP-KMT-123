@@ -1106,7 +1106,7 @@ app.put('/api/font-manager', (req, res) => {
       return { id, name, lower, upper, ...(validMap ? { map:Object.fromEntries(Object.entries(map)) } : {}), sample:String(font?.sample || '').slice(0,500) };
     });
     if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
-    const validBuiltIn = /^[1-6]$/.test(fontId);
+    const validBuiltIn = /^[1-7]$/.test(fontId);
     const validCustom = cleanFonts.some(font => font.id === fontId);
     if (!validBuiltIn && !validCustom) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
     settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats, fonts: cleanFonts };
