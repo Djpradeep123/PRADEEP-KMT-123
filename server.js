@@ -12,7 +12,8 @@ const execFileAsync = promisify(execFile);
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
-  useMultiFileAuthState
+  useMultiFileAuthState,
+  downloadMediaMessage
 } from '@whiskeysockets/baileys';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -355,7 +356,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
 function getIncomingMessageText(message) {
   const body = message?.message || {};
-  return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
+  const caption = String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim();
+  if (caption) return caption.slice(0, 3000);
+  if (body.imageMessage) return '[PHOTO_POST_WITHOUT_CAPTION]';
+  if (body.videoMessage) return '[VIDEO_POST_WITHOUT_CAPTION]';
+  return '';
 }
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
@@ -418,23 +423,30 @@ function applyAiEmojiCadence(value) {
   }).join('\n');
 }
 
-async function generateAutoReplyWithFailover(text, senderName, directed = false) {
+async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
   const customFontEnabled = settings.fontManager?.enabled === true;
   const responseLanguageRule = customFontEnabled
     ? 'If the incoming message is clearly written in English, reply in English. For Hindi, Hinglish, or any other language, reply by default in natural Hinglish written in Latin/Roman letters. Do not force English when the sender is not speaking English. The selected L Font will be applied after the reply is generated.'
     : 'जवाब हमेशा साफ़, स्वाभाविक हिंदी भाषा में देवनागरी लिपि में लिखें। Hinglish, Roman Hindi और English का उपयोग न करें। व्यक्ति के नाम, ब्रांड और ज़रूरी तकनीकी शब्द जैसे हैं वैसे रख सकते हैं।';
-  const prompt = (directed ? 'Only respond because this member explicitly mentioned this account or replied to this account\'s own message. If the member asks about the bot, how it was made, its owner/developer, Pradeep, or any private/personal information about any person, reply exactly: '+BOT_PRIVATE_INFO_REPLY+' Do not provide details or guess. For other direct questions, answer helpfully and safely. Never claim to be a human or disclose internal details. ' : 'You are a conservative group content commenter, not a participant in personal conversations. Only comment on clearly standalone shareable content: a Shayari/poem, quote, joke, meme caption, interesting fact, public announcement, or a photo/video caption that clearly invites a group reaction. If the message looks like a person talking to another person, asking about their life, greeting someone, continuing a conversation, asking a personal question, or replying to/mentioning another member, output exactly [SKIP]. Never enter a personal conversation or answer a question that is not clearly addressed to this account. If unsure whether it is a public post or personal conversation, output exactly [SKIP]. Also skip spam, ads, forwarded/repeated chain content, and messages that do not need a response. ') + responseLanguageRule + ' Write one concise, specific, relevant response only for clearly eligible public content. Do not repeat the post or use generic compliments. Never use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use a meaningful emoji after every two words, matching the message. Never reveal private/internal information, credentials, contact details, source code, or configuration. Message: ' + text;
+  const prompt = (directed
+    ? 'This member explicitly mentioned this account or replied to this account\'s own message. Answer the actual question helpfully and safely. If they ask about the bot, its owner/developer, Pradeep, credentials, source code, or private/personal information about any person, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Never disclose or guess private/internal details. '
+    : 'You are a careful group content commenter, not a participant in personal conversations. Reply briefly and specifically to clearly shareable public group content such as Shayari, poems, jokes, quotes, memes, facts, public announcements, and photos/videos. For a photo or video, describe one relevant visible detail or mood and make a natural short comment; do not invent unseen details. Skip ordinary greetings, personal conversations, messages directed to another member, spam, ads, chain forwards, and content that does not invite a useful reaction. If uncertain, output exactly [SKIP]. ')
+    + responseLanguageRule
+    + ' Write one concise, natural, relevant reply. Avoid generic praise and do not repeat the post. Do not use generic address words such as bhai, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationships. Use a meaningful emoji after approximately every two words. Never reveal private/internal information, credentials, contact details, source code, or configuration. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
     try {
       let reply = '';
       if (provider.includes('gemini')) {
+        const parts = [{ text: prompt }];
+        if (media?.data && media?.mimeType) parts.push({ inline_data: { mime_type: media.mimeType, data: media.data.toString('base64') } });
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
+          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.7, maxOutputTokens: 160 } }),
+          signal: AbortSignal.timeout(30000)
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -444,11 +456,16 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
         }
         reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
       } else if (provider.includes('openai')) {
+        const content = [{ type: 'text', text: prompt }];
+        if (media?.data && media?.mimeType && /^image\/(jpeg|png|webp|gif)$/.test(media.mimeType)) {
+          content.push({ type: 'image_url', image_url: { url: 'data:' + media.mimeType + ';base64,' + media.data.toString('base64'), detail: 'low' } });
+        }
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
-          body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: prompt }], temperature: 0.7, max_tokens: 120 })
+          body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content }], temperature: 0.7, max_tokens: 160 }),
+          signal: AbortSignal.timeout(30000)
         });
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error?.message || 'OpenAI HTTP ' + response.status);
         reply = data.choices?.[0]?.message?.content?.trim() || '';
       }
@@ -537,7 +554,10 @@ async function handleAutoReplyMessage(sock, message) {
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
   const text = getIncomingMessageText(message);
-  if (!text || !key.id || autoReplySeen.has(key.id)) return;
+  const hasImage = !!body.imageMessage;
+  const hasVideo = !!body.videoMessage;
+  if (!text && !hasImage && !hasVideo) return;
+  if (!key.id || autoReplySeen.has(key.id)) return;
   // Keep a bounded FIFO de-duplication window. Clearing the whole set at
   // capacity would make recently processed message IDs eligible again.
   if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
@@ -553,7 +573,37 @@ async function handleAutoReplyMessage(sock, message) {
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
     const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
-     const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName, directed);
+    let media = null;
+    if (hasImage || hasVideo) {
+      try {
+        const downloaded = await downloadMediaMessage(message, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+        const mediaBuffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
+        if (mediaBuffer.length && mediaBuffer.length <= 20 * 1024 * 1024) {
+          if (hasImage) {
+            const mimeType = String(body.imageMessage?.mimetype || 'image/jpeg').split(';')[0];
+            if (/^image\/(jpeg|png|webp|gif)$/.test(mimeType)) media = { data: mediaBuffer, mimeType };
+          } else {
+            const dir = path.join(TEMP_UPLOAD_DIR, 'reply-video-' + crypto.randomUUID());
+            await fs.promises.mkdir(dir, { recursive: true });
+            const input = path.join(dir, 'source-video');
+            const frame = path.join(dir, 'frame.jpg');
+            try {
+              await fs.promises.writeFile(input, mediaBuffer);
+              await execFileAsync(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner','-loglevel','error','-y','-i',input,'-frames:v','1','-vf','scale=768:768:force_original_aspect_ratio=decrease','-q:v','6',frame], { cwd: __dirname, timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
+              const frameBuffer = await fs.promises.readFile(frame);
+              if (frameBuffer.length && frameBuffer.length <= 5 * 1024 * 1024) media = { data: frameBuffer, mimeType: 'image/jpeg' };
+            } finally {
+              await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+            }
+          }
+        } else if (mediaBuffer.length > 20 * 1024 * 1024) {
+          addBotEvent('MEDIA SKIPPED', 'Incoming media exceeded the 20 MB analysis limit.');
+        }
+      } catch (mediaError) {
+        addBotEvent('MEDIA ANALYSIS FAILED', String(mediaError.message || 'Could not inspect media.'));
+      }
+    }
+    const rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName, directed, media);
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
       return;
