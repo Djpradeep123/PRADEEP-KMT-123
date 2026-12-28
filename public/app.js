@@ -151,7 +151,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
-      formats: Array.from($('.font-format-choice:checked'), input => input.value),
+      formats: Array.from(document.querySelectorAll('.font-format-choice:checked'), input => input.value),
     };
     const response = await fetch('/api/font-manager', {
       method: 'PUT',
