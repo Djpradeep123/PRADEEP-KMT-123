@@ -170,7 +170,7 @@ $('#open-font-manager')?.addEventListener('click',async()=>{
     savedCustomFonts=Array.isArray(fm.fonts)?fm.fonts:[];
     renderCustomFontOptions(String(fm.fontId||'1'));
     $('#font-manager-enabled').checked=!!fm.enabled;
-    $('#font-manager-options input[name="custom-font"]').forEach(input=>{input.onchange=()=>{if(input.checked)$('#font-manager-enabled').checked=true;};});
+    $$('#font-manager-options input[name="custom-font"]').forEach(input=>{input.onchange=()=>{if(input.checked)$('#font-manager-enabled').checked=true;};});
     const selected=String(fm.fontId||1);
     const radio=document.querySelector('input[name="custom-font"][value="'+selected+'"]');
     if(radio)radio.checked=true;
