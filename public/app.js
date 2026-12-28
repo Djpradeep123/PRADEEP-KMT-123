@@ -359,7 +359,7 @@ $('#content-photos').addEventListener('change', async (e) => {
     const r = await fetch('/api/content/upload', {method:'POST',body:form}); const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Upload failed.');
     await loadContentCount();
-    showToast(d.added + ' photos saved · ' + d.duplicates + ' duplicates skipped.');
+    showToast(d.added + ' photos saved · ' + d.duplicates + ' duplicates skipped · ' + (d.rejected || 0) + ' rejected (unsupported or invalid file type).', d.rejected ? 'error' : 'success');
   } catch (error) { $('#content-count-note').textContent = error.message; }
   e.target.value = '';
 });
