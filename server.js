@@ -1041,7 +1041,7 @@ app.post('/api/keys', async (req, res) => {
   const secret = String(req.body?.secret || '').trim();
   if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
   if (settings.apiKeys.some(item => String(item.provider).toLowerCase() === provider.toLowerCase() && String(item.secret).trim() === secret)) return res.status(409).json({ error: 'DUPLICATE KEY: यह API key पहले से जुड़ी हुई है। इसे दोबारा add नहीं किया गया।' });
-  const prefix = isGemini ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
+  const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
   const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
   let status = 'unverified', healthMessage = '', quotaResetAt = null;
   try { status = await verifyProviderKey(provider, secret); }
