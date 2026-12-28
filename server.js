@@ -880,7 +880,7 @@ app.delete('/api/media/library',async(_req,res)=>{
 });
 
 
-let manualPostingBusy=false,aiPostingBusy=false,mediaPostingBusy=false,funPostingBusy=false;
+let manualPostingBusy=false,aiPostingBusy=false,sharedPhotoLibraryBusy=false,mediaPostingBusy=false,funPostingBusy=false;
 const AI_QUEUE_FILE=path.join(DATA_DIR,'ai-queue.json');
 let aiQueue=readJsonArray(AI_QUEUE_FILE);
 const recentAiCaptions=[]; // in-memory only; no permanent caption archive
@@ -901,10 +901,10 @@ async function sendQueueItemToGroups(item,payload,groups,mode){
   return groups.every(id=>item.sentGroups.includes(id));
 }
 async function runManualPostingCycle(){
- if(manualPostingBusy||!settings.modes.manual||!waStatus.connected||!waSocket)return;
+ if(manualPostingBusy||sharedPhotoLibraryBusy||!settings.modes.manual||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  if(!photoLibrary.length||!manualTexts.length){stopPostingMode('manual',!photoLibrary.length?'Shared Photo Library में फोटो खत्म हो गई हैं।':'Manual Shayari / Jokes खत्म हो गए हैं।');return;} if(!groups.length)return;
- manualPostingBusy=true;
+ manualPostingBusy=true;sharedPhotoLibraryBusy=true;
  try{
   let job=manualQueue[0];
   if(!job){const photo=photoLibrary[0],text=manualTexts[0];job={id:crypto.randomUUID(),photoFilename:photo.filename,photoHash:photo.hash,textId:text.id,text:text.text,sentGroups:[],status:'queued'};manualQueue.push(job);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);}
@@ -921,15 +921,15 @@ async function runManualPostingCycle(){
      const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);
   }
  }catch(e){console.error('[Manual] Item retained for retry:',e.message);}
- finally{manualPostingBusy=false;}
+ finally{manualPostingBusy=false;sharedPhotoLibraryBusy=false;}
 }
 async function runAiPostingCycle(){
- if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
+ if(aiPostingBusy||sharedPhotoLibraryBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const hasGeminiKey=settings.apiKeys.some(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
  if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;}
  if(!groups.length)return;
- aiPostingBusy=true;
+ aiPostingBusy=true;sharedPhotoLibraryBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
   if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
@@ -958,7 +958,7 @@ async function runAiPostingCycle(){
    stopPostingMode('ai','सभी उपलब्ध Gemini API keys की quota समाप्त है या कोई ACTIVE key नहीं बची। API Manager ठीक करके AI mode फिर चालू करें।');
   }
  }
- finally{aiPostingBusy=false;}
+ finally{aiPostingBusy=false;sharedPhotoLibraryBusy=false;}
 }
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
