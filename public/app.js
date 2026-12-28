@@ -553,7 +553,7 @@ $('#disconnect-wa').addEventListener('click', async () => {
 function apiKeyStatus(key) {
  const status=String(key.status||'').toLowerCase(), message=String(key.healthMessage||'').toLowerCase();
  if(status==='active')return {label:'ACTIVE',hint:'Ready to use',tone:'active'};
- if(status==='invalid'&&/quota|resource_exhausted|rate.?limit|exceeded your current quota/.test(message))return {label:'QUOTA LIMIT',hint:'Google quota limit reached · try another active key',tone:'warning'};
+ if(status==='quota-exceeded'||(status==='invalid'&&/quota|resource_exhausted|rate.?limit|exceeded your current quota/.test(message)))return {label:'QUOTA LIMIT',hint:'Google quota limit reached',tone:'warning'};
  if(status==='invalid')return {label:'NEEDS CHECK',hint:'Verification failed · tap Check',tone:'danger'};
  if(status==='unverified')return {label:'UNVERIFIED',hint:'Not verified yet',tone:'muted'};
  return {label:'CHECKING',hint:'Status not confirmed',tone:'muted'};
@@ -568,13 +568,13 @@ async function renderApiKeys(){
    const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
    const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
    const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
-   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;
+   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;\n   const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
    const actions=document.createElement('div');actions.className='api-key-actions';
    const check=document.createElement('button');check.type='button';check.className='text-button';check.textContent='Check';
    check.addEventListener('click',async()=>{check.disabled=true;check.textContent='Checking…';try{const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}),dd=await rr.json();if(!rr.ok)throw new Error(dd.error||'Check failed');await renderApiKeys();}catch{showToast('Key check नहीं हो पाया। बाद में फिर कोशिश करें।','error');check.disabled=false;check.textContent='Check';}});
    const remove=document.createElement('button');remove.type='button';remove.className='danger-button';remove.textContent='Remove';
    remove.addEventListener('click',async()=>{if(!await showConfirm({title:'Remove API key?',message:'इस key का इस्तेमाल AI फीचर्स नहीं कर पाएँगे।',confirmText:'Remove',danger:true}))return;const rr=await fetch('/api/keys/'+encodeURIComponent(key.id),{method:'DELETE'}),result=await rr.json();if(!rr.ok){showToast(result.error||'Remove failed','error');return;}await loadSettings();await renderApiKeys();});
-   actions.append(check,remove);row.append(top,provider,hint,actions);list.append(row);
+   actions.append(check,remove);row.append(top,provider,hint,timer,actions);list.append(row);
   });
   const active=keys.filter(k=>k.status==='active').length,problem=keys.filter(k=>['invalid','quota-exceeded','needs-attention'].includes(String(k.status||'').toLowerCase())).length;
   $('#api-total').textContent=keys.length;$('#api-active').textContent=active;$('#api-problem').textContent=problem;$('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
@@ -607,3 +607,12 @@ setInterval(loadFunStatus, 3000);
 restoreSavedGroups();
 refreshWhatsApp();
 setInterval(refreshWhatsApp, 5000);
+function updateApiKeyCountdowns(){
+ document.querySelectorAll('.api-key-countdown[data-reset-at]').forEach(node=>{
+  const reset=Date.parse(node.dataset.resetAt);if(!Number.isFinite(reset))return;
+  const left=Math.max(0,Math.ceil((reset-Date.now())/1000));
+  if(left>0){const m=Math.floor(left/60),s=left%60;node.textContent='Retry available in '+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');return;}
+  if(node.dataset.checked!=='1'){node.dataset.checked='1';node.textContent='Retry time reached · checking key…';const button=node.closest('.api-key-card')?.querySelector('.api-key-actions .text-button');if(button&&!button.disabled)button.click();}
+ });
+}
+setInterval(updateApiKeyCountdowns,1000);
