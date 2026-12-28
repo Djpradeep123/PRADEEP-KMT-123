@@ -587,7 +587,7 @@ app.delete('/api/library/manual', (_req, res) => {
 
 app.post('/api/library/manual', (req, res) => {
   photoUpload.array('photos', 100)(req, res, (error) => {
-    if (error) return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Each photo must be 15 MB or smaller.' : (error.message || 'Photo upload failed.') });
+    if (error) { removeTempFiles(req.files); return res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Each photo must be 15 MB or smaller.' : (error.message || 'Photo upload failed.') }); }
     (async () => {
       const added = [];
       const duplicates = [];
@@ -631,17 +631,26 @@ app.post('/api/library/manual', (req, res) => {
 app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
 app.post('/api/fun/photo',(req,res)=>{
    funPhotoUpload.single('photo')(req,res,async error=>{
-     if(error)return res.status(400).json({error:error.message||'Photo upload failed.'});
+     if(error){if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});return res.status(400).json({error:error.message||'Photo upload failed.'});}
      if(!req.file)return res.status(400).json({error:'Choose one photo first.'});
+     let destination=null;
+     const previous=funPhoto;
      try{
        const ext=({ 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif' })[req.file.mimetype]||'.jpg';
        const filename='fun-'+crypto.randomUUID()+ext;
-       await fs.promises.rename(req.file.path,path.join(FUN_DIR,filename));
-       if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true});
-       funPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,addedAt:new Date().toISOString()};
-       writeFunPhoto(funPhoto);
-       res.json({ok:true,photo:{name:funPhoto.name}});
-     }catch(e){if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});res.status(500).json({error:e.message||'Could not save Fun photo.'});}
+       destination=path.join(FUN_DIR,filename);
+       await fs.promises.rename(req.file.path,destination);
+       const nextPhoto={filename,name:path.basename(req.file.originalname).slice(0,180),mime:req.file.mimetype,addedAt:new Date().toISOString()};
+       funPhoto=nextPhoto;
+       try{writeFunPhoto(nextPhoto);}catch(saveError){funPhoto=previous;throw saveError;}
+       if(previous?.filename&&path.basename(previous.filename)===previous.filename)await fs.promises.rm(path.join(FUN_DIR,previous.filename),{force:true}).catch(()=>{});
+       res.json({ok:true,photo:{name:nextPhoto.name}});
+     }catch(e){
+       if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});
+       if(destination)await fs.promises.rm(destination,{force:true}).catch(()=>{});
+       funPhoto=previous;
+       res.status(500).json({error:e.message||'Could not save Fun photo.'});
+     }
    });
  });
 app.delete('/api/fun/photo',async(_req,res)=>{
