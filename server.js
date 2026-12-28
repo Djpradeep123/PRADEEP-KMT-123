@@ -74,6 +74,15 @@ const removeTempFiles = files => {
   for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
 };
 
+function detectSupportedImageMime(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png';
+  const gif = buffer.subarray(0, 6).toString('ascii');
+  if (gif === 'GIF87a' || gif === 'GIF89a') return 'image/gif';
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
 function hasExpectedFileSignature(buffer, mime) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
   const type = String(mime || '').toLowerCase();
@@ -851,14 +860,15 @@ app.post('/api/content/upload', (req, res) => {
     try {
       for (const file of (req.files || [])) {
         const buffer = fs.readFileSync(file.path);
-        if (!hasExpectedFileSignature(buffer, file.mimetype)) { rejected.push(file.originalname); continue; }
+        const actualMime = detectSupportedImageMime(buffer);
+        if (!actualMime) { rejected.push(file.originalname); continue; }
         const hash = crypto.createHash('sha256').update(buffer).digest('hex');
         if (batchHashes.has(hash) || contentLibrary.some(item => item.hash === hash)) {
           duplicates.push(file.originalname);
           continue;
         }
         batchHashes.add(hash);
-        const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
+        const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[actualMime];
         const id = crypto.randomUUID();
         const filename = hash + '-' + id + ext;
         fs.writeFileSync(path.join(CONTENT_DIR, filename), buffer);
