@@ -343,18 +343,24 @@ function getIncomingMessageText(message) {
   return String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim().slice(0, 3000);
 }
 function isBotPrivateInfoRequest(text) {
-  const q = String(text || '').toLowerCase();
+  const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
   const patterns = [
-    /\b(api\s*key|secret\s*key|password|passcode|otp|pairing\s*code|session\s*file|token|cookie|private\s*key)\b/i,
-    /\b(owner|admin|developer|creator)\b.{0,35}\b(number|phone|email|address|password|details|identity|name|contact)\b/i,
-    /\b(bot|dashboard|server|database|hosting|account|group)\b.{0,45}\b(private|personal|secret|internal|login|credentials|source\s*code|configuration|config|api|key|password|number|phone|email|address|details|setup|kaise\s*banaya)\b/i,
-    /\b(private|personal|secret|internal)\b.{0,35}\b(bot|dashboard|server|database|account|owner|admin|developer|creator|api|group|users?)\b/i,
-    /(?:बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|एडमिन|मालिक|डेवलपर).{0,45}(?:निजी|प्राइवेट|गुप्त|पासवर्ड|एपीआई|की|नंबर|फोन|ईमेल|लॉगिन|सेटिंग|सोर्स कोड|कैसे बनाया|किसने बनाया)/i,
-    /(?:निजी|प्राइवेट|गुप्त|पासवर्ड|एपीआई की|लॉगिन|सोर्स कोड).{0,40}(?:जानकारी|डिटेल|बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट)/i
+    // Credentials, account access, pairing/session data and source/configuration.
+    /\b(api\s*key|secret\s*key|password|passcode|otp|pairing\s*code|session\s*file|token|cookie|private\s*key|source\s*code|config(?:uration)?\s*file)\b/i,
+    // Requests about how this bot/dashboard was built, its owner or internal setup.
+    /\b(how\s+(?:was|is|did)\s+(?:this\s+)?bot\s+(?:made|built|created)|how\s+to\s+(?:make|build|create)\s+(?:this\s+)?bot|who\s+(?:made|built|created|owns)\s+(?:this\s+)?bot|bot\s+(?:owner|creator|developer|admin|number|phone|email|code|source|setup|backend|hosting))\b/i,
+    /\b(owner|admin|developer|creator|person|member|user)\b.{0,55}\b(number|phone|email|address|password|details|identity|family|location|contact|private|personal|age)\b/i,
+    /\b(bot|dashboard|server|database|hosting|account|group)\b.{0,55}\b(private|personal|secret|internal|login|credentials|source\s*code|configuration|config|api|key|password|number|phone|email|address|details|setup|how\s+(?:made|built|created))\b/i,
+    /\b(private|personal|secret|internal)\b.{0,45}\b(bot|dashboard|server|database|account|owner|admin|developer|creator|api|group|users?|person|member)\b/i,
+    // Hindi/Hinglish requests about bot creation, owner identity, or someone's private details.
+    /(?:बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|एडमिन|मालिक|डेवलपर).{0,65}(?:कैसे\s*(?:बनाया|बनाते|बना|चलाते)|किसने\s*(?:बनाया|बनाया है)|किसका\s*है|नंबर|फोन|ईमेल|पता|पासवर्ड|एपीआई|की|लॉगिन|सेटिंग|सोर्स\s*कोड|निजी|पर्सनल|प्राइवेट|डिटेल)/i,
+    /(?:किसी\s*(?:व्यक्ति|इंसान|मेंबर|यूज़र|लड़के|लड़की)|उसके|उनके|इस\s*(?:व्यक्ति|इंसान)|प्रदीप|प्रदीप\s*कुमार).{0,55}(?:निजी|पर्सनल|प्राइवेट|असली\s*नाम|नंबर|फोन|ईमेल|पता|उम्र|परिवार|घर|लोकेशन|कॉन्टैक्ट|डिटेल|जानकारी)/i,
+    /(?:निजी|पर्सनल|प्राइवेट|गुप्त|पासवर्ड|एपीआई\s*की|लॉगिन|सोर्स\s*कोड).{0,45}(?:जानकारी|डिटेल|बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|व्यक्ति|इंसान|मेंबर)/i,
+    /(?:बॉट\s*कैसे\s*बनता|बॉट\s*कैसे\s*बनाया|किसने\s*बनाया|किसका\s*बॉट|मालिक\s*कौन|डेवलपर\s*कौन|पर्सनल\s*चीज|पर्सनल\s*जानकारी|किसी\s*के\s*बारे\s*में\s*(?:निजी|पर्सनल|डिटेल|जानकारी))/i
   ];
   return patterns.some(pattern => pattern.test(q));
 }
-const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से पूछ लीजिए।';
+const BOT_PRIVATE_INFO_REPLY = 'इस बारे में प्रदीप कुमार (Pradeep KMT) से बात कीजिए।';
 
 // Add a meaning-matched emoji after each pair of words in AI-created text.
 // Existing emojis are preserved; this formatter never touches the watermark.
