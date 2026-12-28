@@ -90,8 +90,8 @@ async function loadSettings() {
     if ($('#posting-gap')) $('#posting-gap').value = data.postingGapSeconds ?? 0;
     if ($('#gap-value')) $('#gap-value').textContent = (data.postingGapSeconds ?? 0) + ' sec';
     $('#auto-reply-group-count').textContent = (data.autoReplyGroups || []).length;
-    $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 50;
-    $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 50) + '%';
+    $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 100;
+    $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 100) + '%';
     updateApiHealth(data);
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
