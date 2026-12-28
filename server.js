@@ -605,7 +605,7 @@ async function runContentPostingCycle() {
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
-      try{const prepared=await prepareWhatsAppImage(imageBuffer);await waSocket.sendMessage(groupId,{image:prepared.image,mimetype:'image/jpeg',jpegThumbnail:prepared.jpegThumbnail,caption});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
+      try{const prepared=await prepareWhatsAppImage(imageBuffer);await waSocket.sendMessage(groupId,{image:prepared.image,mimetype:'image/jpeg',caption},{jpegThumbnail:prepared.jpegThumbnail});waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
       item.sentGroups.push(groupId);
       writeContentLibrary(contentLibrary);
       const gap = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
@@ -670,11 +670,12 @@ let aiQueue=readJsonArray(AI_QUEUE_FILE);
 const recentAiCaptions=[]; // in-memory only; no permanent caption archive
 async function sendQueueItemToGroups(item,payload,groups,mode){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
-  if(payload?.image){const prepared=await prepareWhatsAppImage(payload.image);payload={...payload,image:prepared.image,mimetype:'image/jpeg',jpegThumbnail:prepared.jpegThumbnail};}
+  let sendOptions={};
+  if(payload?.image){const prepared=await prepareWhatsAppImage(payload.image);payload={...payload,image:prepared.image,mimetype:'image/jpeg'};sendOptions={jpegThumbnail:prepared.jpegThumbnail};}
   for(const groupId of groups){
     if(item.sentGroups.includes(groupId))continue;
     if(!settings.modes[mode]||!waStatus.connected||!waSocket)break;
-    let sent;try{sent=await waSocket.sendMessage(groupId,payload);if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
+    let sent;try{sent=await waSocket.sendMessage(groupId,payload,sendOptions);if(!sent?.key?.id)throw new Error('WhatsApp did not confirm delivery to '+groupId);waHealth.sendSuccess++;waHealth.lastActivity=new Date().toISOString();}catch(error){waHealth.sendErrors++;throw error;}
     item.sentGroups.push(groupId);
     if(mode==='media')writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
     else if(mode==='ai')writeJsonArray(AI_QUEUE_FILE,aiQueue);
