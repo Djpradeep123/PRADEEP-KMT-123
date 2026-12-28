@@ -119,7 +119,6 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
-    $('#self-chat-format-select').value = ['B','I','M','F','Q','H','N'].includes(String(data.postFormat || '').toUpperCase()) ? String(data.postFormat).toUpperCase() : '';
     const fontId = /^(?:[1-9]|1[0-2])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
@@ -152,8 +151,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
-      formats: $('.font-format-choice:checked').map(input => input.value),
-      postFormat: $('#self-chat-format-select').value
+      formats: Array.from(document.querySelectorAll('.font-format-choice:checked'), input => input.value),
     };
     const response = await fetch('/api/font-manager', {
       method: 'PUT',
@@ -168,11 +166,10 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const fm = saved.fontManager || {};
     const stable = value => JSON.stringify(value);
     if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
-        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort()) ||
-        String(saved.postFormat || '') !== payload.postFormat) {
+        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
       throw new Error('Server did not confirm the selected font and Self Chat formatting settings.');
     }
-    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s) · Self Chat: ' + (payload.postFormat || 'Normal') + '.';
+    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s).';
     showToast('L Font Manager settings saved.', 'success');
   } catch (error) {
     note.textContent = 'Save failed: ' + error.message;
@@ -180,6 +177,71 @@ $('#save-font-manager')?.addEventListener('click', async () => {
   } finally {
     button.disabled = false;
   }
+});
+
+
+function openSelfChatFormatModal() {
+  const modal = $('#self-chat-format-modal');
+  if (!modal) return;
+  modal.hidden = false;
+  document.body.classList.add('modal-open');
+}
+function closeSelfChatFormatModal() {
+  const modal = $('#self-chat-format-modal');
+  if (modal) modal.hidden = true;
+  if ($('#font-manager-modal')?.hidden !== false) document.body.classList.remove('modal-open');
+}
+$('#open-self-chat-format')?.addEventListener('click', async () => {
+  openSelfChatFormatModal();
+  const note = $('#self-chat-format-note');
+  const button = $('#save-self-chat-format');
+  if (note) note.textContent = 'Loading saved formatting…';
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch('/api/settings', { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    const allowed = ['B','I','M','F','Q','H','N'];
+    $('#self-chat-format-select').value = allowed.includes(String(data.postFormat || '').toUpperCase()) ? String(data.postFormat).toUpperCase() : '';
+    if (note) note.textContent = 'Saved formatting loaded.';
+  } catch (error) {
+    if (note) note.textContent = 'Load failed: ' + error.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+$('#close-self-chat-format')?.addEventListener('click', closeSelfChatFormatModal);
+$('#self-chat-format-modal')?.addEventListener('click', event => {
+  if (event.target === $('#self-chat-format-modal')) closeSelfChatFormatModal();
+});
+$('#save-self-chat-format')?.addEventListener('click', async () => {
+  const button = $('#save-self-chat-format');
+  const note = $('#self-chat-format-note');
+  button.disabled = true;
+  if (note) note.textContent = 'Saving…';
+  try {
+    const postFormat = $('#self-chat-format-select').value;
+    const response = await fetch('/api/self-chat-format', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ postFormat })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error(result.error || ('Save failed (HTTP ' + response.status + ')'));
+    const verify = await fetch('/api/settings', { cache: 'no-store' });
+    if (!verify.ok) throw new Error('Could not verify saved formatting.');
+    const saved = await verify.json();
+    if (String(saved.postFormat || '') !== postFormat) throw new Error('Server did not confirm saved formatting.');
+    if (note) note.textContent = 'Saved and verified · ' + (postFormat || 'Normal') + '.';
+    showToast('Self Chat formatting saved.', 'success');
+  } catch (error) {
+    if (note) note.textContent = 'Save failed: ' + error.message;
+    showToast('Self Chat formatting save failed: ' + error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('#self-chat-format-modal') && !$('#self-chat-format-modal').hidden) closeSelfChatFormatModal();
 });
 
 loadPostingGap();
