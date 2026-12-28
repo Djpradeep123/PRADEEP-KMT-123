@@ -565,9 +565,9 @@ app.delete('/api/fun/photo',async(_req,res)=>{
 app.post('/api/fun/texts',(req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const clean=incoming.map(x=>String(x||'').trim()).filter(Boolean).slice(0,5000);
-  const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g,' ').trim()));
+  const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim()));
   let added=0,duplicates=0;
-  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,status:'pending',addedAt:new Date().toISOString()});added++;}
+  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,status:'pending',addedAt:new Date().toISOString()});added++;}
   writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
 });
 app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
@@ -1006,7 +1006,7 @@ app.get('/api/settings', (_req, res) => {
 function quotaResetFromGeminiError(data) {
  const details=Array.isArray(data?.error?.details)?data.error.details:[];
  const retry=details.find(item=>item['@type']==='type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
- if(typeof retry==='string'){const match=retry.match(/^(\\d+(?:\\.\\d+)?)s$/);if(match)return new Date(Date.now()+Math.max(1,Number(match[1]))*1000).toISOString();}
+ if(typeof retry==='string'){const match=retry.match(/^(\d+(?:\.\d+)?)s$/);if(match)return new Date(Date.now()+Math.max(1,Number(match[1]))*1000).toISOString();}
  const seconds=String(data?.error?.message||'').match(/retry in ([0-9.]+)s/i);
  return seconds?new Date(Date.now()+Math.max(1,Number(seconds[1]))*1000).toISOString():null;
 }
@@ -1123,7 +1123,7 @@ app.get('/api/whatsapp/status', async (_req, res) => {
   const liveUser = waSocket?.user;
   if (liveUser?.id) {
     const rawId = String(liveUser.id);
-    const phone = rawId.split('@')[0].split(':')[0].replace(/\\D/g, '');
+    const phone = rawId.split('@')[0].split(':')[0].replace(/\D/g, '');
     let profilePic = waStatus.profilePic || null;
     if (!profilePic) {
       try { profilePic = await waSocket.profilePictureUrl(rawId, 'image'); } catch {}
