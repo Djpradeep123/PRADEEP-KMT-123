@@ -26,7 +26,8 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><small>WHATSAPP AUTOMATION</small><h1 id="page-title">Overview</h1></div><div class="top-actions"><button type="button" class="secondary-button" id="open-font-manager">L · Font Manager</button><div class="top-status"><span class="status-dot"></span><span id="wa-top-status">WhatsApp disconnected</span></div></div></header>
+      <header class="topbar"><div><small>WHATSAPP AUTOMATION</small><h1 id="page-title">Overview</h1></div><div class="top-actions"><button type="button" class="secondary-button" id="open-font-manager">L · Font Manager</button>
+          <button type="button" class="secondary-button" id="open-self-chat-format">Self Chat Formatting</button><div class="top-status"><span class="status-dot"></span><span id="wa-top-status">WhatsApp disconnected</span></div></div></header>
 
       <section class="page active" id="page-overview">
         <div class="welcome wa-profile"><div class="wa-avatar-wrap"><img id="wa-profile-pic" alt="WhatsApp profile picture" hidden><div class="wa-avatar-fallback" id="wa-profile-fallback">WA</div></div><div class="wa-profile-info"><p class="eyebrow">WHATSAPP ACCOUNT PROFILE</p><h2 id="wa-profile-name">Not connected</h2><p class="wa-number-line" id="wa-profile-number">Connect WhatsApp to view account details.</p><div class="wa-profile-meta"><span id="wa-profile-state" class="wa-account-state">● DISCONNECTED</span><span id="wa-profile-type">Personal / Business</span></div></div><div class="wa-profile-badge">✓</div></div>
@@ -103,18 +104,6 @@
     <section class="font-modal" role="dialog" aria-modal="true" aria-labelledby="font-manager-title">
       <div class="font-modal-head"><div><span class="eyebrow">CUSTOM TEXT STYLE</span><h2 id="font-manager-title">L · Font Manager</h2><p class="muted small">Font aur internal formatting alag save honge. L OFF karne par normal text aur purane B/I/M/F/Q/H/N commands pehle jaise chalenge.</p></div><button type="button" class="secondary-button" id="close-font-manager">Close</button></div>
       <label class="font-enable"><input type="checkbox" id="font-manager-enabled"> L Font ON karein</label>
-      <div class="font-format-box">
-        <strong>Self Chat Formatting · Dashboard Control</strong>
-        <p class="small muted">Yahan select ki hui formatting Self Chat command ke barabar save hogi. L Font OFF hone par Auto Reply bhi isi formatting ko use karega. Content aur posting modes par bhi wahi normal Self Chat formatting rahegi.</p>
-        <label for="self-chat-format-select" class="small">Default Self Chat Style</label>
-        <select id="self-chat-format-select" class="input">
-          <option value="">Normal · No extra formatting</option>
-          <option value="B">B · Bold</option><option value="I">I · Italic</option>
-          <option value="M">M · Monospace</option><option value="F">F · Inline Frame</option>
-          <option value="Q">Q · Quote + Highlight</option><option value="H">H · Smart Highlight</option>
-          <option value="N">N · Single Line Frame</option>
-        </select>
-      </div>
       <div class="font-grid" id="font-manager-options">
         <label class="font-option"><input type="radio" name="font-id" value="1" checked><span class="font-option-title">Font 01 · Royal Symbols</span><span class="font-sample">●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●</span></label><label class="font-option"><input type="radio" name="font-id" value="2" ><span class="font-option-title">Font 02 · Decorative Mix</span><span class="font-sample">(°•°)&lt;🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔</span></label><label class="font-option"><input type="radio" name="font-id" value="3" ><span class="font-option-title">Font 03 · Bold Stylish</span><span class="font-sample">[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]</span></label><label class="font-option"><input type="radio" name="font-id" value="4" ><span class="font-option-title">Font 04 · Royal Decorative</span><span class="font-sample">𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥</span></label><label class="font-option"><input type="radio" name="font-id" value="5" ><span class="font-option-title">Font 05 · Elegant Symbols</span><span class="font-sample">*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*</span></label><label class="font-option"><input type="radio" name="font-id" value="6" ><span class="font-option-title">Font 06 · Soft Spaced</span><span class="font-sample">🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣</span></label><label class="font-option"><input type="radio" name="font-id" value="7"><span class="font-option-title">Font 07 · Mystic Script</span><span class="font-sample">𐊪᳞𝆅𐔖 𐊪᳞𝆅ᥱᥱ𝛛 ᴛ֟፞𝚘 𝛃ʟ𝛐𝛓꧊𝆆ᨙ 𝛄𝛐ပ֟፝͢ 𝛊ᮀ Ꮤ𐑵︩ɴᴛ֟፞ 𝛄𝛐ပ֟፝͢</span></label>
         <label class="font-option"><input type="radio" name="font-id" value="8"><span class="font-option-title">Font 08 · Pradeep Signature</span><span class="font-sample">(°•°)&lt;🇵ɼɑ∂єєρ ⃟⃟🖇️🇰мƭ 🇭∂ ⃟🎬🇻ɩ∂єσs ⃟📌</span></label>
@@ -126,6 +115,28 @@
       <div class="font-format-box"><strong>Font ke saath Internal Formatting</strong><div class="font-format-grid"><label><input type="checkbox" value="B" class="font-format-choice"> B · Bold</label><label><input type="checkbox" value="I" class="font-format-choice"> I · Italic</label><label><input type="checkbox" value="M" class="font-format-choice"> M · Monospace</label><label><input type="checkbox" value="F" class="font-format-choice"> F · Inline Frame</label><label><input type="checkbox" value="Q" class="font-format-choice"> Q · Quote + Highlight</label><label><input type="checkbox" value="H" class="font-format-choice"> H · Smart Highlight</label><label><input type="checkbox" value="N" class="font-format-choice"> N · Single Line Frame</label></div></div>
       <p class="small muted" id="font-manager-note">Font 01–12 mein se ek chunen. L Font OFF hone par normal text aur purana formatting behavior bana rahega. Hindi Devanagari aur emojis ko jaisa hai waisa hi rakha jayega.</p>
       <div class="font-modal-actions"><button type="button" class="primary-button" id="save-font-manager">Save Font Settings</button></div>
+    </section>
+  </div>
+
+  <div class="font-modal-backdrop" id="self-chat-format-modal" hidden role="presentation">
+    <section class="font-modal self-chat-format-modal" role="dialog" aria-modal="true" aria-labelledby="self-chat-format-title">
+      <div class="font-modal-head">
+        <div><span class="eyebrow">MESSAGE FORMATTING</span><h2 id="self-chat-format-title">Self Chat Formatting</h2><p class="muted small">Yahi default formatting content, Shayari, jokes aur normal posting par apply hogi. L Font Manager alag rahega; L OFF hone par Auto Reply bhi yahi style use karega.</p></div>
+        <button type="button" class="secondary-button" id="close-self-chat-format">Close</button>
+      </div>
+      <div class="font-format-box">
+        <strong>Choose Formatting</strong>
+        <label for="self-chat-format-select" class="small">Default Self Chat Style</label>
+        <select id="self-chat-format-select" class="input">
+          <option value="">Normal · No extra formatting</option>
+          <option value="B">B · Bold</option><option value="I">I · Italic</option>
+          <option value="M">M · Monospace</option><option value="F">F · Inline Frame</option>
+          <option value="Q">Q · Quote + Highlight</option><option value="H">H · Smart Highlight</option>
+          <option value="N">N · Single Line Frame</option>
+        </select>
+      </div>
+      <p class="small muted" id="self-chat-format-note">Loading saved formatting…</p>
+      <div class="font-modal-actions"><button type="button" class="primary-button" id="save-self-chat-format">Save Self Chat Formatting</button></div>
     </section>
   </div>
 
