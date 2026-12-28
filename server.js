@@ -365,17 +365,34 @@ function stripReplyEmojis(value) {
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
   const cleanReply = stripReplyEmojis(reply);
-  const context = String(incomingText || '') + ' ' + cleanReply;
-  for (const rule of AUTO_REPLY_EMOJI_RULES) {
-    if (!rule.pattern.test(context)) continue;
-    const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji));
+  const wordMatches = [...cleanReply.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!wordMatches.length) return cleanReply;
+  const selectedInMessage = new Set();
+  const insertions = [];
+  for (let i = 1; i < wordMatches.length; i += 2) {
+    const first = wordMatches[i - 1];
+    const second = wordMatches[i];
+    const startAt = first.index;
+    const endAt = second.index + second[0].length;
+    const chunk = cleanReply.slice(startAt, endAt);
+    const context = String(incomingText || '') + ' ' + cleanReply.slice(Math.max(0, startAt - 28), Math.min(cleanReply.length, endAt + 28));
+    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(context));
+    if (!rule) continue;
+    const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji) && !selectedInMessage.has(emoji));
     if (!available.length) continue;
-    const selected = available[Math.floor(Math.random() * available.length)];
-    autoReplyRecentEmojis.push(selected);
+    const emoji = available[Math.floor(Math.random() * available.length)];
+    selectedInMessage.add(emoji);
+    autoReplyRecentEmojis.push(emoji);
     if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
-    return cleanReply ? cleanReply + ' ' + selected : selected;
+    insertions.push({ at: endAt, emoji });
   }
-  return cleanReply;
+  let result = cleanReply;
+  for (const item of insertions.reverse()) {
+    const tail = result.slice(item.at);
+    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
+    result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
+  }
+  return result;
 }
 
 const liveBotEvents = [];
@@ -497,19 +514,36 @@ const POSTING_EMOJI_RULES = [
   { pattern: /फोटो|तस्वीर|चित्र|नजारा|दृश्य|photo|picture|camera|video|image/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] }
 ];
 function applyAiEmojiCadence(value) {
-  return String(value || '').split('\n').map(line => {
-    const cleanLine = line.trim();
-    if (!cleanLine || /\p{Extended_Pictographic}/u.test(cleanLine)) return line;
-    const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(cleanLine));
-    if (!rule) return line;
-    const available = rule.emojis.filter(emoji => !usedPostingEmojis.has(emoji));
-    if (!available.length) return line;
-    const selected = available[Math.floor(Math.random() * available.length)];
-    usedPostingEmojis.add(selected);
-    return line.replace(/\s+$/u, '') + ' ' + selected;
-  }).join('\n');
-}
-async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
+  const original = String(value || '');
+  const recent = usedPostingEmojis;
+  const selectedInMessage = new Set();
+  const wordMatches = [...original.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!wordMatches.length) return original;
+  const insertions = [];
+  for (let i = 1; i < wordMatches.length; i += 2) {
+    const first = wordMatches[i - 1];
+    const second = wordMatches[i];
+    const startAt = first.index;
+    const endAt = second.index + second[0].length;
+    const chunk = original.slice(startAt, endAt);
+    const surrounding = original.slice(Math.max(0, startAt - 32), Math.min(original.length, endAt + 32));
+    const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(surrounding));
+    if (!rule) continue;
+    const available = rule.emojis.filter(emoji => !recent.has(emoji) && !selectedInMessage.has(emoji));
+    if (!available.length) continue;
+    const emoji = available[Math.floor(Math.random() * available.length)];
+    selectedInMessage.add(emoji);
+    recent.add(emoji);
+    insertions.push({ at: endAt, emoji });
+  }
+  let result = original;
+  for (const item of insertions.reverse()) {
+    const tail = result.slice(item.at);
+    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
+    result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
+  }
+  return result;
+}async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
   // Reply language is independent of L Font Manager; the manager controls styling only.
@@ -520,7 +554,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     : 'You are a group-content commenter. The purpose is to react to shareable group content, not to join private conversations. ALWAYS evaluate standalone Shayari, poems, jokes, quotes, memes, facts, public announcements, and shared photos/videos as content and write a specific, natural short reaction. A photo/video without a caption is still content: inspect the attached media and comment only on visible details; never invent details. Do not output [SKIP] merely because a post has no caption, is short, or its intent is not phrased as a question. Skip only clearly conversational messages addressed to a particular person (for example, a personal question, greeting, or back-and-forth statement), plus spam, ads, and chain forwards. Never answer a personal question that is not directed to this account. If it is clearly a personal conversation, output exactly [SKIP]. ')
     + responseLanguageRule
     + safetyRule
-    + ' Write clean text with NO emojis. A separate contextual selector adds at most one fresh emoji only when the actual words clearly match a category. Do not type or imitate emojis. '
+    + ' Write clean text without typing emojis; a separate contextual formatter adds varied meaning-matched emojis after word pairs where the wording supports them. '
 
     + ' Before composing, understand the complete caption and attached image/frame together. Identify the actual subject, mood, joke setup, poem theme, or visible situation; never invent unseen details. Select exactly one best response style for this post: witty one-liner, playful observation, thoughtful reaction, relevant original mini-shayari, or a short joke. Use Shayari/jokes only when they genuinely fit the post; otherwise make a natural contextual comment. Make the wording, opening, sentence length, humour angle, and emoji choice vary naturally. Emoji rules are strict: choose each emoji ONLY from the actual meaning, keywords, mood, and subject of this specific reply; never add an emoji just to decorate a sentence or because it is popular. Use different context-fitting emoji choices across replies instead of repeating the same default emoji. Do not reuse an emoji from the recent replies list unless it is genuinely the clearest match. Never insert an emoji between words or after every fixed number of words. Use 0–2 emojis maximum, and use none when no emoji clearly fits. Keep the words themselves natural and complete. Avoid template phrases, generic praise, repeating/rephrasing the caption, forced punchlines, and mechanical emoji placement. Do not imitate a real person or claim to be human; simply write naturally. SAFETY FILTER: if the content asks for, celebrates, or targets someone with threats, violence, self-harm, dangerous stunts, hate, bullying, humiliation, sexual/explicit content, or illegal/dangerous instructions, do not make a joke or amplify it; output exactly [SKIP]. For sensitive distressing content, skip rather than make light of it. Never produce slurs, personal attacks, body-shaming, sexual comments, or discriminatory content. If it is ordinary harmless content, respond warmly and respectfully. Never reveal private/internal information, credentials, contact details, source code, or configuration. Recent replies already sent in this process (avoid repeating their wording, openings, punchlines, and ideas): ' + (autoReplyRecentReplies.slice(-30).map((item,i)=>(i+1)+'. '+item).join('\n') || 'None') + '. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message/caption: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
   const failures = [];
