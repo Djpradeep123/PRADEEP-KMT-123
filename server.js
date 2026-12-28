@@ -365,6 +365,553 @@ function stripReplyEmojis(value) {
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
   const cleanReply = stripReplyEmojis(reply);
+  const wordMatches = [...cleanReply.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!wordMatches.length) return cleanReply;
+  const selectedInMessage = new Set();
+  const insertions = [];
+  for (let i = 1; i < wordMatches.length; i += 2) {
+    const first = wordMatches[i - 1];
+    const second = wordMatches[i];
+    const startAt = first.index;
+    const endAt = second.index + second[0].length;
+    const chunk = cleanReply.slice(startAt, endAt);
+    const context = String(incomingText || '') + ' ' + cleanReply.slice(Math.max(0, startAt - 28), Math.min(cleanReply.length, endAt + 28));
+    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(context));
+    if (!rule) continue;
+    const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji) && !selectedInMessage.has(emoji));
+    if (!available.length) continue;
+    const emoji = available[Math.floor(Math.random() * available.length)];
+    selectedInMessage.add(emoji);
+    autoReplyRecentEmojis.push(emoji);
+    if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
+    insertions.push({ at: endAt, emoji });
+  }
+  let result = cleanReply;
+  for (const item of insertions.reverse()) {
+    const tail = result.slice(item.at);
+    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
+    result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
+  }
+  return result;
+}
+
+const liveBotEvents = [];
+function addBotEvent(type, message) {
+  liveBotEvents.unshift({ time: new Date().toISOString(), type, message: String(message || '').slice(0, 240) });
+  if (liveBotEvents.length > 60) liveBotEvents.length = 60;
+  console.log('[Live] ' + type + ': ' + message);
+}
+// The project has no remote-user authentication and must remain loopback-only.
+// Reject custom/public Host headers so a tunnel or reverse proxy cannot expose
+// account status, groups, libraries, or control endpoints unintentionally.
+const LOCAL_DASHBOARD_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+app.use((req, res, next) => {
+  try {
+    const host = String(req.get('host') || '');
+    const parsedHost = new URL('http://' + host);
+    if (!LOCAL_DASHBOARD_HOSTS.has(parsedHost.hostname.toLowerCase())) {
+      return res.status(403).send('This dashboard is restricted to local-device access.');
+    }
+    return next();
+  } catch {
+    return res.status(400).send('Invalid Host header.');
+  }
+});
+
+// Security headers are safe for this local dashboard and do not change its UI behavior.
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+app.use(express.json({ limit: '2mb' }));
+
+// Keep API responses out of browser/proxy caches: they can contain account and
+// configuration metadata even though API secrets are deliberately redacted.
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  next();
+});
+
+// Reject cross-site state changes and DNS-rebinding hostnames. This dashboard
+// intentionally binds only to loopback; allow only its loopback origins.
+// Requests without Origin remain usable by trusted local CLI tools, but
+// Fetch Metadata still blocks browser requests explicitly marked cross-site.
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const fetchSite = String(req.get('sec-fetch-site') || '').toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return res.status(403).json({ error: 'Cross-site dashboard requests are not allowed.' });
+  }
+  const origin = req.get('origin');
+  if (!origin) return next();
+  try {
+    const parsed = new URL(origin);
+    const requestHost = String(req.get('host') || '').toLowerCase();
+    const isLocalOrigin = parsed.protocol === 'http:' && LOCAL_DASHBOARD_HOSTS.has(parsed.hostname.toLowerCase());
+    if (!isLocalOrigin || parsed.host.toLowerCase() !== requestHost) {
+      return res.status(403).json({ error: 'Only the local dashboard origin is allowed.' });
+    }
+    return next();
+  } catch {
+    return res.status(403).json({ error: 'Invalid request origin.' });
+  }
+});
+
+app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
+function getIncomingMessageText(message) {
+  const body = message?.message || {};
+  const caption = String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim();
+  if (caption) return caption.slice(0, 3000);
+  if (body.imageMessage) return '[PHOTO_POST_WITHOUT_CAPTION]';
+  if (body.videoMessage) return '[VIDEO_POST_WITHOUT_CAPTION]';
+  return '';
+}
+function isBotPrivateInfoRequest(text) {
+  const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
+  const patterns = [
+    // Credentials, account access, pairing/session data and source/configuration.
+    /\b(api\s*key|secret\s*key|password|passcode|otp|pairing\s*code|session\s*file|token|cookie|private\s*key|source\s*code|config(?:uration)?\s*file)\b/i,
+    // Requests about how this bot/dashboard was built, its owner or internal setup.
+    /\b(how\s+(?:was|is|did)\s+(?:this\s+)?bot\s+(?:made|built|created)|how\s+to\s+(?:make|build|create)\s+(?:this\s+)?bot|who\s+(?:made|built|created|owns)\s+(?:this\s+)?bot|bot\s+(?:owner|creator|developer|admin|number|phone|email|code|source|setup|backend|hosting))\b/i,
+    /\b(owner|admin|developer|creator|person|member|user)\b.{0,55}\b(number|phone|email|address|password|details|identity|family|location|contact|private|personal|age)\b/i,
+    /\b(bot|dashboard|server|database|hosting|account|group)\b.{0,55}\b(private|personal|secret|internal|login|credentials|source\s*code|configuration|config|api|key|password|number|phone|email|address|details|setup|how\s+(?:made|built|created))\b/i,
+    /\b(private|personal|secret|internal)\b.{0,45}\b(bot|dashboard|server|database|account|owner|admin|developer|creator|api|group|users?|person|member)\b/i,
+    // Hindi/Hinglish requests about bot creation, owner identity, or someone's private details.
+    /(?:बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|एडमिन|मालिक|डेवलपर).{0,65}(?:कैसे\s*(?:बनाया|बनाते|बना|चलाते)|किसने\s*(?:बनाया|बनाया है)|किसका\s*है|नंबर|फोन|ईमेल|पता|पासवर्ड|एपीआई|की|लॉगिन|सेटिंग|सोर्स\s*कोड|निजी|पर्सनल|प्राइवेट|डिटेल)/i,
+    /(?:किसी\s*(?:व्यक्ति|इंसान|मेंबर|यूज़र|लड़के|लड़की)|उसके|उनके|इस\s*(?:व्यक्ति|इंसान)|प्रदीप|प्रदीप\s*कुमार).{0,55}(?:निजी|पर्सनल|प्राइवेट|असली\s*नाम|नंबर|फोन|ईमेल|पता|उम्र|परिवार|घर|लोकेशन|कॉन्टैक्ट|डिटेल|जानकारी)/i,
+    /(?:निजी|पर्सनल|प्राइवेट|गुप्त|पासवर्ड|एपीआई\s*की|लॉगिन|सोर्स\s*कोड).{0,45}(?:जानकारी|डिटेल|बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|व्यक्ति|इंसान|मेंबर)/i,
+    /(?:बॉट\s*कैसे\s*बनता|बॉट\s*कैसे\s*बनाया|किसने\s*बनाया|किसका\s*बॉट|मालिक\s*कौन|डेवलपर\s*कौन|पर्सनल\s*चीज|पर्सनल\s*जानकारी|किसी\s*के\s*बारे\s*में\s*(?:निजी|पर्सनल|डिटेल|जानकारी))/i
+  ];
+  return patterns.some(pattern => pattern.test(q));
+}
+const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से बात कीजिए।';
+
+// Add meaning-matched emojis after one/two-word groups in posting captions.
+// Auto Reply deliberately does not use this helper.
+const usedPostingEmojis = new Set();
+const POSTING_EMOJI_RULES = [
+  { pattern: /हँस|हंस|मज़ाक|मजाक|जोक|चुटकुल|funny|laugh|joke|smile|हंसी|खुशी|मुस्कान/iu, emojis: ['😄','🤭','😹','😂','😆','😁','🤣'] },
+  { pattern: /प्यार|मोहब्बत|दिल|इश्क|प्रेम|love|heart|romance|याद|जुदाई|साथ/iu, emojis: ['💗','💞','💕','💘','🩷','❤️','💝'] },
+  { pattern: /फूल|खुशबू|गुलाब|सुंदर|beauty|flower|बगीचा|प्रकृति|हरियाली|पेड़|पत्ते|nature|green/iu, emojis: ['🌷','🌻','🌼','🍀','🌿','🪴','🌺'] },
+  { pattern: /बारिश|बादल|मौसम|हवा|चाँद|चांद|रात|आसमान|rain|moon|sky|सूरज|धूप/iu, emojis: ['🌦️','🌙','🌌','🌤️','🌠','☀️','⛅'] },
+  { pattern: /दोस्ती|दोस्त|यार|friend|भाई|बहन|रिश्ता|परिवार/iu, emojis: ['🫶','🤝','🪢','🧩','🧸','🪁','🧡'] },
+  { pattern: /दर्द|आँसू|आंसू|तन्हा|अकेल|जुदाई|sad|pain|lonely|उदास|तकलीफ/iu, emojis: ['🥀','🌧️','🕯️','🪽','🪷','🌫️','🌙'] },
+  { pattern: /ज़िंदगी|जिंदगी|वक़्त|वक्त|life|time|सपना|ख़्वाब|ख्वाब|dream|उम्मीद|हौसला/iu, emojis: ['🦋','⏳','🧭','🪄','🔆','🌱','🪐'] },
+  { pattern: /संगीत|गाना|धुन|आवाज़|आवाज|music|song|नाच|dance/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','💃'] },
+  { pattern: /जीत|कामयाबी|success|happy|congrat|बधाई|जश्न|celebrat|मेहनत|लक्ष्य/iu, emojis: ['🏆','🎊','🎈','🥳','🎉','🏅','🌟'] },
+  { pattern: /आग|जोश|ऊर्जा|energy|fire|power|हिम्मत|साहस|ताकत/iu, emojis: ['⚡','🚀','🛡️','🧗','🦾','🔱','💥'] },
+  { pattern: /किताब|पढ़ाई|ज्ञान|सीख|study|book|learn|exam|शिक्षा/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
+  { pattern: /सफर|यात्रा|मंजिल|रास्ता|travel|journey|trip|road/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
+  { pattern: /चाय|कॉफी|खाना|भोजन|स्वाद|tea|coffee|food|नाश्ता/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
+  { pattern: /फोटो|तस्वीर|चित्र|नजारा|दृश्य|photo|picture|camera|video|image/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] }
+];
+function applyAiEmojiCadence(value) {
+  const original = String(value || '');
+  const recent = usedPostingEmojis;
+  const selectedInMessage = new Set();
+  const wordMatches = [...original.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!wordMatches.length) return original;
+  const insertions = [];
+  for (let i = 1; i < wordMatches.length; i += 2) {
+    const first = wordMatches[i - 1];
+    const second = wordMatches[i];
+    const startAt = first.index;
+    const endAt = second.index + second[0].length;
+    const chunk = original.slice(startAt, endAt);
+    const surrounding = original.slice(Math.max(0, startAt - 32), Math.min(original.length, endAt + 32));
+    const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(surrounding));
+    if (!rule) continue;
+    const available = rule.emojis.filter(emoji => !recent.includes(emoji) && !selectedInMessage.has(emoji));
+    if (!available.length) continue;
+    const emoji = available[Math.floor(Math.random() * available.length)];
+    selectedInMessage.add(emoji);
+    recent.push(emoji);
+    if (recent.length > 60) recent.shift();
+    insertions.push({ at: endAt, emoji });
+  }
+  let result = original;
+  for (const item of insertions.reverse()) {
+    const tail = result.slice(item.at);
+    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
+    result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
+  }
+  return result;
+}
+port 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import pino from 'pino';
+import multer from 'multer';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  downloadMediaMessage
+} from '@whiskeysockets/baileys';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim().replace(/[^a-zA-Z0-9._-]/g, '');
+const DATA_DIR = path.join(__dirname, 'data');
+const SESSION_DIR = path.join(__dirname, '.sessions');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const LIBRARY_DIR = path.join(__dirname, 'uploads', 'manual');
+const TEMP_UPLOAD_DIR = path.join(__dirname, 'uploads', 'tmp');
+const LIBRARY_INDEX_FILE = path.join(DATA_DIR, 'photo-library.json');
+const CONTENT_DIR = path.join(__dirname, 'uploads', 'content');
+const CONTENT_INDEX_FILE = path.join(DATA_DIR, 'content-library.json');
+const MANUAL_TEXT_FILE = path.join(DATA_DIR, 'manual-texts.json');
+const MANUAL_QUEUE_FILE = path.join(DATA_DIR, 'manual-queue.json');
+const MEDIA_DIR = path.join(__dirname, 'uploads', 'media');
+const MEDIA_INDEX_FILE = path.join(DATA_DIR, 'media-library.json');
+const FUN_DIR = path.join(__dirname, 'uploads', 'fun');
+const FUN_PHOTO_FILE = path.join(DATA_DIR, 'fun-photo.json');
+const FUN_TEXT_FILE = path.join(DATA_DIR, 'fun-texts.json');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(SESSION_DIR, { recursive: true });
+fs.mkdirSync(LIBRARY_DIR, { recursive: true });
+fs.mkdirSync(CONTENT_DIR, { recursive: true });
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+fs.mkdirSync(FUN_DIR, { recursive: true });
+fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
+
+function readPhotoLibrary() {
+  try { return JSON.parse(fs.readFileSync(LIBRARY_INDEX_FILE, 'utf8')); } catch { return []; }
+}
+function writePhotoLibrary(items) {
+  fs.writeFileSync(LIBRARY_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 });
+}
+let photoLibrary = readPhotoLibrary();
+function readContentLibrary() { try { return JSON.parse(fs.readFileSync(CONTENT_INDEX_FILE, 'utf8')); } catch { return []; } }
+function writeContentLibrary(items) { fs.writeFileSync(CONTENT_INDEX_FILE, JSON.stringify(items, null, 2), { mode: 0o600 }); }
+let contentLibrary = readContentLibrary();
+const readJsonArray = file => { try { const value=JSON.parse(fs.readFileSync(file,'utf8')); return Array.isArray(value)?value:[]; } catch { return []; } };
+const writeJsonArray = (file,value) => fs.writeFileSync(file,JSON.stringify(value,null,2),{mode:0o600});
+let manualTexts = readJsonArray(MANUAL_TEXT_FILE);
+let manualQueue = readJsonArray(MANUAL_QUEUE_FILE);
+let mediaLibrary = readJsonArray(MEDIA_INDEX_FILE);
+let funTexts = readJsonArray(FUN_TEXT_FILE);
+let funPhoto = (() => { try { return JSON.parse(fs.readFileSync(FUN_PHOTO_FILE,'utf8')); } catch { return null; } })();
+const writeFunPhoto = value => fs.writeFileSync(FUN_PHOTO_FILE,JSON.stringify(value,null,2),{mode:0o600});
+const tempDiskStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
+  filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
+});
+const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
+const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
+const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+const removeTempFiles = files => {
+  for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
+};
+
+function detectSupportedImageMime(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png';
+  const gif = buffer.subarray(0, 6).toString('ascii');
+  if (gif === 'GIF87a' || gif === 'GIF89a') return 'image/gif';
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+function hasExpectedFileSignature(buffer, mime) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
+  const type = String(mime || '').toLowerCase();
+  if (type === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (type === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (type === 'image/gif') return buffer.subarray(0, 6).toString('ascii') === 'GIF87a' || buffer.subarray(0, 6).toString('ascii') === 'GIF89a';
+  if (type === 'image/webp') return buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (type === 'image/heic' || type === 'image/heif' || type === 'video/mp4' || type === 'video/3gpp' || type === 'video/quicktime') {
+    if (buffer.subarray(4, 8).toString('ascii') !== 'ftyp') return false;
+    const brand = buffer.subarray(8, 12).toString('ascii');
+    if (type === 'image/heic') return ['heic','heix','hevc','hevx'].includes(brand);
+    if (type === 'image/heif') return ['mif1','msf1'].includes(brand);
+    if (type === 'video/3gpp') return brand.startsWith('3gp');
+    if (type === 'video/quicktime') return brand === 'qt  ';
+    return ['isom','iso2','iso3','iso4','iso5','iso6','mp41','mp42','avc1','M4V '].includes(brand);
+  }
+  if (type === 'video/webm') return buffer.subarray(0, 4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]));
+  return false;
+}
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, TEMP_UPLOAD_DIR),
+    filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, and HEIC photos are allowed.'))
+});
+
+const defaults = {
+  modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
+  modeStopReasons: {},
+  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
+  watermark: '',
+  postFormat: '',
+  fontManager: { enabled: false, fontId: '1', formats: [] },
+  apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
+  updatedAt: null
+};
+
+function readSettings() {
+  try {
+    return { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+  } catch {
+    return structuredClone(defaults);
+  }
+}
+
+function writeSettings(next) {
+  fs.mkdirSync(DATA_DIR, {recursive:true});
+  // Keep the newest saved gap if another server process has an older in-memory settings snapshot.
+  try {
+    const disk = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const diskGapAt = Date.parse(disk.postingGapUpdatedAt || '') || 0;
+    const nextGapAt = Date.parse(next.postingGapUpdatedAt || '') || 0;
+    if (diskGapAt > nextGapAt) {
+      next.postingGapSeconds = Number(disk.postingGapSeconds) || 0;
+      next.postingGapUpdatedAt = disk.postingGapUpdatedAt;
+    }
+  } catch {}
+  const tempFile = SETTINGS_FILE + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tempFile, JSON.stringify(next, null, 2), {mode:0o600});
+  fs.renameSync(tempFile, SETTINGS_FILE);
+}
+
+let settings = readSettings();
+settings.fontManager = {
+  enabled: settings.fontManager?.enabled === true,
+  fontId: /^(?:[1-9]|1[0-2])$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  formats: Array.isArray(settings.fontManager?.formats)
+    ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
+    : []
+};
+// Clean only byte-for-byte duplicate provider keys already stored by older dashboard versions.
+// Different keys are never merged or deleted automatically.
+if (Array.isArray(settings.apiKeys)) {
+  const uniqueKeys = [];
+  const seenProviderSecrets = new Set();
+  for (const item of settings.apiKeys) {
+    const identity = String(item.provider || '').trim().toLowerCase() + '\\0' + String(item.secret || '').trim();
+    if (!item.secret || seenProviderSecrets.has(identity)) continue;
+    seenProviderSecrets.add(identity);
+    uniqueKeys.push(item);
+  }
+  if (uniqueKeys.length !== settings.apiKeys.length) {
+    console.warn('[API Manager] Removed ' + (settings.apiKeys.length - uniqueKeys.length) + ' exact duplicate key record(s).');
+    settings.apiKeys = uniqueKeys;
+    writeSettings(settings);
+  }
+}
+settings.modeStopReasons = settings.modeStopReasons || {};
+settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
+let requestedPairingPhone = null;
+function bindGroupsToWhatsAppAccount(rawJid, explicitlyPairedPhone = null) {
+  const phone = String(explicitlyPairedPhone || rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
+  if (!phone) return;
+  const previous = String(settings.groupsAccountPhone || '');
+  // Restored/reconnected sockets are the same account. Only a deliberate new
+  // pairing request can invalidate group selections.
+  const confirmedNewAccount = Boolean(explicitlyPairedPhone && previous && previous !== phone);
+  if (confirmedNewAccount) {
+    settings.groups = [];
+    settings.postingGroups = [];
+    settings.autoReplyGroups = [];
+    settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, autoReply:false};
+    settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'New WhatsApp number linked. Select groups for this number.', ai:'New WhatsApp number linked. Select groups for this number.', content:'New WhatsApp number linked. Select groups for this number.', media:'New WhatsApp number linked. Select groups for this number.', fun:'New WhatsApp number linked. Select groups for this number.', autoReply:'New WhatsApp number linked. Select groups for this number.'};
+    console.log('[WhatsApp] Explicitly paired a different number; cleared old account group selections once.');
+  }
+  if (!previous || confirmedNewAccount) {
+    settings.groupsAccountPhone = phone;
+    settings.updatedAt = new Date().toISOString();
+    writeSettings(settings);
+  }
+}
+function stopPostingMode(mode, reason) { if (!settings.modes[mode]) return; settings.modes[mode]=false; settings.modeStopReasons[mode]=String(reason||'Required content exhausted.').slice(0,240); settings.updatedAt=new Date().toISOString(); writeSettings(settings); console.log('[Posting] '+mode+' switched OFF: '+settings.modeStopReasons[mode]); }
+
+const FORMAT_LABELS = {
+  B: 'Bold', I: 'Italic', M: 'Monospace',
+  F: 'Inline Frame', Q: 'Quote + Smart Highlight',
+  H: 'Smart Highlight', N: 'Single Line Frame'
+};
+
+// Each font uses a distinct decorative Latin alphabet instead of the generic
+// mathematical-bold/italic blocks. Unmapped characters remain unchanged.
+const CUSTOM_FONT_ALPHABETS = {
+  1: 'ɑɓƈɗεғɠɦɩʝƙʟɱɳσρզɾʂƭυѵωχყʐ',
+  2: 'αЬςԁєғɢнιנκℓмησρզяѕтυνωχуz',
+  3: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
+  5: '𝛂𝛃𝛓𝛅𝛆𝛗𝛄𝛈𝛊𝛋𝛌𝛍𝛎𝛐𝛑𝛒𝛓𝛕𝛖𝛗𝛘𝛙𝛚𝛏𝛚𝛇',
+  6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
+  7: 'ɑ𝛃ϲᑯᥱғɠɦ𝛊ʝƙʟᴍɴ𝚘ρզʀ𝛓ᴛᴜѵᴡ𝛘ʏ𝛇',
+  8: 'ɑɓƈ∂єғɠнɩʝƙℓмησρզɼƨƭυѵωχყʐ',
+  9: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  10: '𝛂𝛃𝛄𝛅𝛆𝛇𝛈𝛉𝛊𝛋𝛌𝛍𝛎𝛏𝛐𝛑𝛒𝛔𝛕𝛖𝛗𝛘𝛙𝛚𝛜𝛝',
+  11: '𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜖𝜗',
+  12: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
+};
+const CUSTOM_FONT_UPPER = {
+  1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
+  2: 'ΛβϹĐΞҒĢĦΙЈΚŁΜŇΘΡQЯЅΤЦѴШΧΥΖ',
+  3: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
+  4: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁',
+  5: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
+  6: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
+  7: 'ᗅᗷᑕᗪᗴᖴᘜᕼᓰᒍᛕᒪᗰᑎ〇ᑭႳᖇᔑᎢᑌᐯᗯ᙭ᖻᘔ',
+  8: '🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿',
+  9: '🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉',
+  10: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
+  11: '𝛢𝛣𝛤𝛥𝛦𝛧𝛨𝛩𝛪𝛫𝛬𝛭𝛮𝛯𝛰𝛱𝛲𝛳𝛴𝛵𝛶𝛷𝛸𝛹𝛺𝛻',
+  12: '🅰🅱🅲🅳🅴🅵🅶🅷🅸🅹🅺🅻🅼🅽🅾🅿🆀🆁🆂🆃🆄🆅🆆🆇🆈🆉'
+};
+function applyCustomFont(text, fontId) {
+  const id = String(fontId ?? '');
+  const value = String(text ?? '');
+  const lowerText = CUSTOM_FONT_ALPHABETS[Number(id)] || '';
+  const upperText = CUSTOM_FONT_UPPER[Number(id)] || '';
+  const splitGlyphs = input => typeof Intl.Segmenter !== 'undefined'
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input ?? ''))].map(item => item.segment)
+    : Array.from(String(input ?? ''));
+  const lower = splitGlyphs(lowerText);
+  // Font 08 uses one regional-indicator code point per initial. Keep these
+  // code points separate; Intl.Segmenter groups adjacent indicators into flags.
+  const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
+  if (!/^(?:[1-9]|1[0-2])$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
+  const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
+  const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
+  // Apply the selected decorative glyph to the first Latin letter of EVERY word.
+  // Keep the remaining letters, punctuation, emoji and non-Latin scripts unchanged.
+  let insideWord = false;
+  return splitGlyphs(value).map(glyph => {
+    if (/^[A-Za-z]$/.test(glyph)) {
+      const output = (id === '10' || id === '11')
+        ? (glyph === glyph.toUpperCase()
+            ? (upperMap.get(glyph) || lowerMap.get(glyph.toLowerCase()) || glyph)
+            : (lowerMap.get(glyph) || glyph))
+        : (id === '9' || id === '12')
+          ? (insideWord
+              ? (lowerMap.get(glyph.toLowerCase()) || glyph)
+              : (upperMap.get(glyph.toUpperCase()) || glyph))
+          : (insideWord
+              ? (id === '8' ? (lowerMap.get(glyph.toLowerCase()) || glyph) : glyph)
+              : (id === '8'
+                  ? (upperMap.get(glyph.toUpperCase()) || glyph)
+                  : (upperMap.get(glyph) || lowerMap.get(glyph) || glyph)));
+      insideWord = true;
+      return output;
+    }
+    if (/^[0-9]$/.test(glyph)) {
+      insideWord = true;
+      return glyph;
+    }
+    insideWord = false;
+    return glyph;
+  }).join('');
+}
+
+function applyPostingStyle(text, mode) {
+  const value = String(text ?? '');
+  // Posting/content modes always use the normal Self Chat formatting.
+  // L Font Manager is intentionally restricted to Auto Reply only.
+  const legacyFormat = String(mode ?? settings.postFormat ?? '').trim().toUpperCase();
+  return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
+}
+
+function applyAutoReplyStyle(text) {
+  const value = String(text ?? '');
+  const manager = settings.fontManager && typeof settings.fontManager === 'object'
+    ? settings.fontManager
+    : {};
+
+  // L Font Manager ON: apply only its selected formats and font to Auto Replies.
+  if (manager.enabled === true) {
+    const fontId = String(manager.fontId ?? '');
+    if (/^(?:[1-9]|1[0-2])$/.test(fontId)) {
+      let styled = value;
+      const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
+      for (const format of lFormats) {
+        const code = String(format ?? '').toUpperCase();
+        if (FORMAT_LABELS[code]) styled = applySelfChatFormat(styled, code);
+      }
+      return applyCustomFont(styled, fontId);
+    }
+  }
+
+  // L Font Manager OFF: Auto Reply falls back to the same style as Self Chat.
+  return applyPostingStyle(value, settings.postFormat);
+}
+
+function formatImportantWords(text) {
+  const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
+  const wordPattern = /[\p{L}\p{M}\p{N}]+/gu;
+  const matches = [...String(text).matchAll(wordPattern)];
+  const candidates = matches.filter(m => [...m[0]].filter(ch => /[\p{L}\p{N}]/u.test(ch)).length > 2 && !stop.has(m[0].toLowerCase()));
+  const chosen = candidates.sort((a,b) => [...b[0]].length - [...a[0]].length).slice(0,4);
+  const starts = new Set(chosen.map(m => m.index));
+  return String(text).replace(wordPattern, (word, offset) => starts.has(offset) ? "*" + word + "*" : word);
+}
+function applySelfChatFormat(text, mode) {
+ const value=String(text||"").replace(/\r\n?/g,"\n").trim();
+ if(!value)return value;
+ // WhatsApp markdown delimiters are applied to each actual text line.
+ // Keeping opening/closing markers on the same line avoids broken multi-line formatting.
+ const lines=value.split("\n");
+ if(mode==="B")return lines.map(line=>line.trim()? "*"+line.trim()+"*" : "").join("\n");
+ if(mode==="I")return lines.map(line=>line.trim()? "_"+line.trim()+"_" : "").join("\n");
+ if(mode==="M")return lines.map(line=>line.trim()? "```"+line.trim()+"```" : "").join("\n");
+ // F uses single backticks; M uses triple backticks.
+ if(mode==="F")return lines.map(line=>line.trim()? "`"+line.trim()+"`" : "").join("\n");
+ if(mode==="Q")return lines.map(line=>line.trim()? "> "+formatImportantWords(line.trim()) : "").join("\n");
+ if(mode==="N")return "~*-    ‷"+value.replace(/\s+/g," ").trim()+"‴    -*~";
+ if(mode==="H")return lines.map(line=>line.trim()? formatImportantWords(line.trim()) : "").join("\n");
+ return value;
+}
+const autoReplySeen = new Set();
+const autoReplyLastSent = new Map();
+const autoReplyInFlight = new Set();
+const autoReplyRecentReplies = []; // bounded in-memory history used only to avoid repetitive comments
+const autoReplyRecentEmojis = []; // prevent immediate repeats without permanently exhausting emoji choices
+const AUTO_REPLY_EMOJI_RULES = [
+  { pattern: /(?:^|[^a-z])(love|lovely|heart|miss you|romance|pyar|pyaar|mohabbat|ishq|dil)(?:$|[^a-z])|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्ता|अपनापन/iu, emojis: ['💗','💞','💕','💘','💝','🩷','❤️‍🩹','🫶'] },
+  { pattern: /(?:^|[^a-z])(sad|sorry|pain|hurt|lonely|alone|cry|tears|heartbreak)(?:$|[^a-z])|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख/iu, emojis: ['🥀','🌧️','🫧','🕯️','🪷','🪽','🌙','🌫️'] },
+  { pattern: /(?:^|[^a-z])(happy|smile|funny|joke|laugh|happiness)(?:$|[^a-z])|मजाक|मज़ाक|जोक|हँसी|हंसी|खुशी|मुस्कान|हंसना|हँसना|ठहाका/iu, emojis: ['😄','😹','🤭','😆','😁','😂','🤣','😜'] },
+  { pattern: /(?:^|[^a-z])(celebration|congrat|success|winner|birthday|win)(?:$|[^a-z])|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|मुबारक|जश्न|कामयाबी/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅','🌟','🎁'] },
+  { pattern: /(?:^|[^a-z])(nature|flower|garden|tree|green|beauty)(?:$|[^a-z])|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते|गुलाब|खुशबू|वसंत/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🪴','🌺','🪻'] },
+  { pattern: /(?:^|[^a-z])(music|song|sing|dance)(?:$|[^a-z])|गाना|संगीत|नाच|धुन|गीत|आवाज|आवाज़/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','🪈','💃'] },
+  { pattern: /(?:^|[^a-z])(study|book|learn|exam|school)(?:$|[^a-z])|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख|शिक्षा/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
+  { pattern: /(?:^|[^a-z])(work|office|business|meeting)(?:$|[^a-z])|काम|मेहनत|व्यापार|दफ्तर|कारोबार|जिम्मेदारी/iu, emojis: ['💼','🗂️','📈','🧩','🛠️','📌','🗓️'] },
+  { pattern: /(?:^|[^a-z])(travel|trip|journey|road)(?:$|[^a-z])|सफर|यात्रा|रास्ता|मंजिल|घूमना|मुसाफिर/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
+  { pattern: /(?:^|[^a-z])(food|tea|coffee)(?:$|[^a-z])|खाना|चाय|कॉफी|भोजन|स्वाद|नाश्ता/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
+  { pattern: /(?:^|[^a-z])(photo|picture|camera|video|image)(?:$|[^a-z])|तस्वीर|फोटो|चित्र|वीडियो|नजारा|दृश्य/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] },
+  { pattern: /(?:^|[^a-z])(rain|weather|sun|moon|night)(?:$|[^a-z])|बारिश|मौसम|धूप|चाँद|चांद|रात|सूरज|बादल|आसमान/iu, emojis: ['🌦️','🌤️','🌌','🌠','☀️','🌜','⛅','🌧️'] },
+  { pattern: /(?:^|[^a-z])(goal|dream|hope|future|motivation)(?:$|[^a-z])|सपना|ख्वाब|ख़्वाब|उम्मीद|हौसला|लक्ष्य|प्रेरणा|इरादा/iu, emojis: ['🚀','🪄','🧗','🪁','🧿','🔆','🦋','🌱'] }
+];
+function stripReplyEmojis(value) {
+  return String(value || '')
+    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/gu, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.!?।])/g, '$1')
+    .trim();
+}
+function addContextualAutoReplyEmoji(reply, incomingText) {
+  const cleanReply = stripReplyEmojis(reply);
   const context = String(incomingText || '') + ' ' + cleanReply;
   for (const rule of AUTO_REPLY_EMOJI_RULES) {
     if (!rule.pattern.test(context)) continue;
@@ -522,7 +1069,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     + safetyRule
     + ' Write clean text with NO emojis. A separate contextual selector adds at most one fresh emoji only when the actual words clearly match a category. Do not type or imitate emojis. '
 
-    + ' Before composing, understand the complete caption and attached image/frame together. Identify the actual subject, mood, joke setup, poem theme, or visible situation; never invent unseen details. Select exactly one best response style for this post: witty one-liner, playful observation, thoughtful reaction, relevant original mini-shayari, or a short joke. Use Shayari/jokes only when they genuinely fit the post; otherwise make a natural contextual comment. Make the wording, opening, sentence length, humour angle, and emoji choice vary naturally. Emoji rules are strict: choose each emoji ONLY from the actual meaning, keywords, mood, and subject of this specific reply; never add an emoji just to decorate a sentence or because it is popular. Use different context-fitting emoji choices across replies instead of repeating the same default emoji. Do not reuse an emoji from the recent replies list unless it is genuinely the clearest match. Never insert an emoji between words or after every fixed number of words. Use 0–2 emojis maximum, and use none when no emoji clearly fits. Keep the words themselves natural and complete. Avoid template phrases, generic praise, repeating/rephrasing the caption, forced punchlines, and mechanical emoji placement. Do not imitate a real person or claim to be human; simply write naturally. SAFETY FILTER: if the content asks for, celebrates, or targets someone with threats, violence, self-harm, dangerous stunts, hate, bullying, humiliation, sexual/explicit content, or illegal/dangerous instructions, do not make a joke or amplify it; output exactly [SKIP]. For sensitive distressing content, skip rather than make light of it. Never produce slurs, personal attacks, body-shaming, sexual comments, or discriminatory content. If it is ordinary harmless content, respond warmly and respectfully. Never reveal private/internal information, credentials, contact details, source code, or configuration. Recent replies already sent in this process (avoid repeating their wording, openings, punchlines, and ideas): ' + (autoReplyRecentReplies.slice(-30).map((item,i)=>(i+1)+'. '+item).join('\n') || 'None') + '. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message/caption: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
+    + ' Before composing, understand the complete caption and attached image/frame together. Identify the actual subject, mood, joke setup, poem theme, or visible situation; never invent unseen details. Select exactly one best response style for this post: witty one-liner, playful observation, thoughtful reaction, relevant original mini-shayari, or a short joke. Use Shayari/jokes only when they genuinely fit the post; otherwise make a natural contextual comment. Make the wording, opening, sentence length, humour angle, and emoji choice vary naturally. Emoji rules are strict: choose each emoji ONLY from the actual meaning, keywords, mood, and subject of this specific reply; never add an emoji just to decorate a sentence or because it is popular. Use different context-fitting emoji choices across replies instead of repeating the same default emoji. Do not reuse an emoji from the recent replies list unless it is genuinely the clearest match. The external formatter adds varied, meaning-matched emojis after one/two-word groups when a clear context match exists. Do not type emojis yourself or force an emoji where no suitable unused option exists. Keep the words themselves natural and complete. Avoid template phrases, generic praise, repeating/rephrasing the caption, forced punchlines, and mechanical emoji placement. Do not imitate a real person or claim to be human; simply write naturally. SAFETY FILTER: if the content asks for, celebrates, or targets someone with threats, violence, self-harm, dangerous stunts, hate, bullying, humiliation, sexual/explicit content, or illegal/dangerous instructions, do not make a joke or amplify it; output exactly [SKIP]. For sensitive distressing content, skip rather than make light of it. Never produce slurs, personal attacks, body-shaming, sexual comments, or discriminatory content. If it is ordinary harmless content, respond warmly and respectfully. Never reveal private/internal information, credentials, contact details, source code, or configuration. Recent replies already sent in this process (avoid repeating their wording, openings, punchlines, and ideas): ' + (autoReplyRecentReplies.slice(-30).map((item,i)=>(i+1)+'. '+item).join('\n') || 'None') + '. Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message/caption: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
