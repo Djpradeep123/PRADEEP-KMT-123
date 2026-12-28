@@ -496,7 +496,7 @@ const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से
 
 // Add at most one meaning-matched emoji per line to posting captions.
 // Auto Reply deliberately does not use this helper.
-const usedPostingEmojis = new Set();
+const usedPostingEmojis = [];
 const POSTING_EMOJI_RULES = [
   { pattern: /हँस|हंस|मज़ाक|मजाक|जोक|चुटकुल|funny|laugh|joke|smile|हंसी|खुशी|मुस्कान/iu, emojis: ['😄','🤭','😹','😂','😆','😁','🤣'] },
   { pattern: /प्यार|मोहब्बत|दिल|इश्क|प्रेम|love|heart|romance|याद|जुदाई|साथ/iu, emojis: ['💗','💞','💕','💘','🩷','❤️','💝'] },
@@ -529,11 +529,12 @@ function applyAiEmojiCadence(value) {
     const surrounding = original.slice(Math.max(0, startAt - 32), Math.min(original.length, endAt + 32));
     const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(surrounding));
     if (!rule) continue;
-    const available = rule.emojis.filter(emoji => !recent.has(emoji) && !selectedInMessage.has(emoji));
+    const available = rule.emojis.filter(emoji => !recent.includes(emoji) && !selectedInMessage.has(emoji));
     if (!available.length) continue;
     const emoji = available[Math.floor(Math.random() * available.length)];
     selectedInMessage.add(emoji);
-    recent.add(emoji);
+    recent.push(emoji);
+    if (recent.length > 60) recent.shift();
     insertions.push({ at: endAt, emoji });
   }
   let result = original;
@@ -543,7 +544,9 @@ function applyAiEmojiCadence(value) {
     result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
   }
   return result;
-}async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
+}
+
+async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
   // Reply language is independent of L Font Manager; the manager controls styling only.
