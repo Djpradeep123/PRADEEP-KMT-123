@@ -105,7 +105,7 @@ function renderCustomFontOptions(selectedId) {
   savedCustomFonts.forEach(font=>{
     const label=document.createElement('label');label.className='font-option';label.dataset.customFontCard='1';
     const radio=document.createElement('input');radio.type='radio';radio.name='custom-font';radio.value=font.id;radio.checked=String(selectedId||'')===font.id;
-    const title=document.createElement('span');title.className='font-option-title';title.textContent=font.name+' · Custom';
+    const title=document.createElement('span');title.className='font-option-title';title.textContent='Font '+String(7+savedCustomFonts.indexOf(font)).padStart(2,'0')+' · '+font.name;
     const sample=document.createElement('span');sample.className='font-sample';sample.textContent=font.sample||font.lower;
     const remove=document.createElement('button');remove.type='button';remove.className='text-button';remove.textContent='Delete this font';
     remove.addEventListener('click',async event=>{event.preventDefault();event.stopPropagation();if(!await showConfirm({title:'Delete custom font?',message:'This removes only this saved custom font. Other fonts remain unchanged.',confirmText:'Delete',danger:true}))return;savedCustomFonts=savedCustomFonts.filter(item=>item.id!==font.id);if(String(selectedId)===font.id){const fallback=grid.querySelector('input[name="custom-font"][value="1"]');if(fallback)fallback.checked=true;}renderCustomFontOptions(document.querySelector('input[name="custom-font"]:checked')?.value||'1');$('#new-font-note').textContent='Font removed from the editor. Press Save Font Settings to confirm the change.';});
@@ -133,7 +133,7 @@ function getNewFontPreview(){
  const sample=$('#new-font-alphabet')?.value||'';
  const built=buildFontFromSample(sample);
  const source=String($('#new-font-preview-input')?.value||'');
- if(!sample.trim()||built.lowerCount<1||built.upperCount<1)return {ok:false,text:'Paste a styled sample containing at least one uppercase and one lowercase letter.'};
+ if(!sample.trim()||Object.keys(built.map).length<1)return {ok:false,text:'Paste a styled sample with at least one recognizable Latin letter. Some decorative symbols may be kept as sample decoration but cannot be converted automatically.'};
  const text=[...source].map(ch=>built.map[ch]||ch).join('');
  return {ok:true,map:built.map,text,lowerCount:built.lowerCount,upperCount:built.upperCount};
 }
@@ -145,11 +145,11 @@ $('#add-new-font')?.addEventListener('click',()=>{
  if(!result.ok){$('#new-font-note').textContent=result.text;return;}
  if(savedCustomFonts.length>=100){$('#new-font-note').textContent='Maximum 100 custom fonts reached.';return;}
  const id='custom-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
- savedCustomFonts.push({id,name,map:result.map,lower:'',upper:'',sample:result.text});
+ savedCustomFonts.push({id,name,map:result.map,lower:'',upper:'',sample:$('#new-font-alphabet').value.trim().slice(0,500)});
  renderCustomFontOptions(id);
  const radio=document.querySelector('input[name="custom-font"][value="'+id+'"]');if(radio)radio.checked=true;
  $('#font-manager-enabled').checked=true;
- $('#new-font-note').textContent='Font added · '+result.lowerCount+' lowercase and '+result.upperCount+' uppercase glyphs detected. Press Save Font Settings to store it permanently.';
+ $('#new-font-note').textContent='Font sample added. Saving it to your dashboard…';$('#save-font-manager')?.click();
 });
 function openFontManager() {
   const modal=$('#font-manager-modal');
