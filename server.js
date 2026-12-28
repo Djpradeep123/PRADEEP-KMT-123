@@ -19,6 +19,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim().replace(/[^a-zA-Z0-9._-]/g, '');
 const DATA_DIR = path.join(__dirname, 'data');
 const SESSION_DIR = path.join(__dirname, '.sessions');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -337,7 +338,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
     try {
       let reply = '';
       if (provider.includes('gemini')) {
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(key.secret), {
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
         });
@@ -717,7 +718,7 @@ app.post('/api/content/ocr', async (_req, res) => {
       const buffer = fs.readFileSync(filePath);
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, and line breaks. Do not translate, rewrite, correct, summarize, or invent any words. Add only suitable emojis into the extracted caption: place one meaningful emoji after approximately every two words, consistently on every line. Select emojis that match the nearby words, joke punchline, poetic emotion, or image theme; avoid random filler and avoid repeating one emoji throughout. Keep all original words and their order unchanged; emojis are the only additions. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
       });
@@ -752,7 +753,7 @@ async function runContentPostingCycle() {
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. Do not translate, rewrite, correct, summarize, or invent words. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
       let payload = null, lastGeminiError = null;
       for (const geminiKey of geminiKeys) {
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
           method:'POST', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
         });
@@ -910,7 +911,7 @@ async function runAiPostingCycle(){
   const language='Hindi (Devanagari only; do not use Hinglish, Roman Hindi, or English)',kind=String(settings.aiType||'Auto choose');
   const recentExamples=recentAiCaptions.slice(-12).map((x,i)=>(i+1)+'. '+x).join('\n');
    const prompt='Carefully inspect the attached photo and create ONE fresh WhatsApp caption in '+language+'. Requested content mode: '+kind+'. If mode is Auto choose, first decide what best fits THIS photo: write a joke only when the scene naturally supports a genuinely funny, witty observation; otherwise write a meaningful, expressive Shayari. Do not force jokes onto every image and do not turn every image into a mirror/beauty/looks compliment. Describe or creatively connect to specific visible details, mood, activity, setting, colors, objects, or situation in this particular photo. Across a batch of different photos, make every caption substantially different in idea, angle, opening words, structure, and punchline/theme. Avoid generic repeated templates and never reuse or lightly rephrase these recent captions:\n'+(recentExamples||'None yet')+'\nWrite only natural, polished Hindi in Devanagari script with a clear joke setup/punchline when choosing a joke, or poetic imagery/emotion when choosing Shayari. Do not write Hinglish, Roman Hindi, or English. IMPORTANT EMOJI STYLE: in the actual Shayari/joke caption itself, place a semantically matching emoji after every two words (two words + one emoji), consistently on every line. Choose each emoji to match the exact meaning, emotion, object, scene, or poetic image in the nearby words; for example, nature words get nature emojis, romantic lines get fitting heart/flower emojis, and funny punchlines get laughing emojis. Do not use random or repetitive filler emojis, do not keep reusing the same emoji sequence across captions, and never insert emojis inside words. Keep the caption attractive and readable. Return only the caption. Do not mention AI, photo analysis, or add a watermark.';
-  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
   const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
@@ -1164,7 +1165,7 @@ function makeProviderError(data,fallback){
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
   if (name.includes('gemini')) {
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(secret), {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(secret), {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({contents:[{parts:[{text:'Reply with OK only.'}]}],generationConfig:{temperature:0,maxOutputTokens:4}})
     });
