@@ -365,32 +365,55 @@ function stripReplyEmojis(value) {
     .trim();
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
-  const cleanReply = stripReplyEmojis(reply);
-  const wordMatches = [...cleanReply.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  if (!wordMatches.length) return cleanReply;
-  const selectedInMessage = new Set();
+  return addMeaningMatchedEmojiCadence(reply, incomingText, AUTO_REPLY_EMOJI_RULES, autoReplyRecentEmojis);
+}
+
+// Apply one distinct, context-matched emoji after each one/two-word group.
+// If a phrase has no category keyword, use a small set of conversational/context
+// cues rather than silently leaving that word group without an emoji.
+const EMOJI_FALLBACK_RULES = [
+  { pattern: /\b(hi|hello|hey|namaste|नमस्ते|हेलो|हाय|स्वागत|welcome)\b/iu, emojis: ['👋','🙋','🌞','🌼'] },
+  { pattern: /\b(please|plz|help|madad|मदद|कृपया|सहायता|बताओ|बताइए|समझाओ)\b/iu, emojis: ['🙏','👐','🛟','🧭'] },
+  { pattern: /\b(thanks|thank you|shukriya|धन्यवाद|आभार|शुक्रिया)\b/iu, emojis: ['🙏','🌷','🤗','💐'] },
+  { pattern: /\b(why|what|when|where|how|kya|kaise|क्यों|क्या|कब|कहाँ|कैसे|कौन)\b/iu, emojis: ['❓','🤔','🔎','🧐'] },
+  { pattern: /\b(yes|haan|han|ji|okay|ok|theek|ठीक|हाँ|जी|अच्छा|बिल्कुल)\b/iu, emojis: ['👍','👌','🫡','✅'] },
+  { pattern: /\b(no|nahi|nahin|नहीं|मत|रुको|stop)\b/iu, emojis: ['🚫','🙅','✋','⛔'] },
+  { pattern: /\b(time|waqt|samay|वक्त|समय|आज|कल|सुबह|शाम|रात)\b/iu, emojis: ['⏰','🕰️','🌅','🌙'] },
+  { pattern: /\b(idea|soch|vichar|ख्याल|विचार|सोच|योजना|plan)\b/iu, emojis: ['💡','🧠','🗒️','🧩'] },
+  { pattern: /\b(good|great|nice|accha|achha|badhiya|शानदार|अच्छा|बेहतरीन|बढ़िया)\b/iu, emojis: ['🌟','👏','✨','🏵️'] }
+];
+const EMOJI_NEUTRAL_CONTEXT = ['💬','🗨️','💭','📝','📍','🔖','🪄','🧩','🔆','🪷','🪁','🧿','🪶','🎯','🪞','🧵','🪐','🛎️','🗝️','🪄','📎','🧷','🫧','🌀'];
+function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis) {
+  const clean = stripReplyEmojis(value);
+  const matches = [...clean.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!matches.length) return clean;
+  const selected = new Set();
   const insertions = [];
-  for (let i = 1; i < wordMatches.length; i += 2) {
-    const first = wordMatches[i - 1];
-    const second = wordMatches[i];
-    const startAt = first.index;
+  for (let i = 0; i < matches.length; i += 2) {
+    const first = matches[i];
+    const second = matches[i + 1] || first;
     const endAt = second.index + second[0].length;
-    const chunk = cleanReply.slice(startAt, endAt);
-    const context = String(incomingText || '') + ' ' + cleanReply.slice(Math.max(0, startAt - 28), Math.min(cleanReply.length, endAt + 28));
-    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(context));
-    if (!rule) continue;
-    const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji) && !selectedInMessage.has(emoji));
-    if (!available.length) continue;
+    const chunk = clean.slice(first.index, endAt);
+    const nearby = clean.slice(Math.max(0, first.index - 36), Math.min(clean.length, endAt + 36));
+    const context = String(incomingText || '') + ' ' + chunk + ' ' + nearby;
+    const rule = rules.find(item => item.pattern.test(chunk) || item.pattern.test(nearby) || item.pattern.test(context))
+      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(context));
+    const source = rule ? rule.emojis : EMOJI_NEUTRAL_CONTEXT;
+    let available = source.filter(emoji => !selected.has(emoji) && !recentEmojis.includes(emoji));
+    if (!available.length) available = source.filter(emoji => !selected.has(emoji));
+    if (!available.length) available = EMOJI_NEUTRAL_CONTEXT.filter(emoji => !selected.has(emoji));
+    if (!available.length) available = ['💬','💭','📝','📌','🔎','🧩','🪷','🫧'].filter(emoji => !selected.has(emoji));
+    if (!available.length) break;
     const emoji = available[Math.floor(Math.random() * available.length)];
-    selectedInMessage.add(emoji);
-    autoReplyRecentEmojis.push(emoji);
-    if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
+    selected.add(emoji);
+    recentEmojis.push(emoji);
+    if (recentEmojis.length > 60) recentEmojis.shift();
     insertions.push({ at: endAt, emoji });
   }
-  let result = cleanReply;
+  let result = clean;
   for (const item of insertions.reverse()) {
     const tail = result.slice(item.at);
-    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
+    const punctuation = tail.match(/^[\\s,.;:!?।॥…]*/u)?.[0] || '';
     result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
   }
   return result;
@@ -515,36 +538,7 @@ const POSTING_EMOJI_RULES = [
   { pattern: /फोटो|तस्वीर|चित्र|नजारा|दृश्य|photo|picture|camera|video|image/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] }
 ];
 function applyAiEmojiCadence(value) {
-  const original = String(value || '');
-  const recent = usedPostingEmojis;
-  const selectedInMessage = new Set();
-  const wordMatches = [...original.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  if (!wordMatches.length) return original;
-  const insertions = [];
-  for (let i = 1; i < wordMatches.length; i += 2) {
-    const first = wordMatches[i - 1];
-    const second = wordMatches[i];
-    const startAt = first.index;
-    const endAt = second.index + second[0].length;
-    const chunk = original.slice(startAt, endAt);
-    const surrounding = original.slice(Math.max(0, startAt - 32), Math.min(original.length, endAt + 32));
-    const rule = POSTING_EMOJI_RULES.find(item => item.pattern.test(chunk) || item.pattern.test(surrounding));
-    if (!rule) continue;
-    const available = rule.emojis.filter(emoji => !recent.includes(emoji) && !selectedInMessage.has(emoji));
-    if (!available.length) continue;
-    const emoji = available[Math.floor(Math.random() * available.length)];
-    selectedInMessage.add(emoji);
-    recent.push(emoji);
-    if (recent.length > 60) recent.shift();
-    insertions.push({ at: endAt, emoji });
-  }
-  let result = original;
-  for (const item of insertions.reverse()) {
-    const tail = result.slice(item.at);
-    const punctuation = tail.match(/^[\s,.;:!?।॥…]*/u)?.[0] || '';
-    result = result.slice(0, item.at) + punctuation + ' ' + item.emoji + result.slice(item.at + punctuation.length);
-  }
-  return result;
+  return addMeaningMatchedEmojiCadence(value, '', POSTING_EMOJI_RULES, usedPostingEmojis);
 }
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
