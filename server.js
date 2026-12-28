@@ -740,6 +740,12 @@ app.post('/api/library/manual', (req, res) => {
           }
           batchHashes.add(hash);
           const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heif' };
+          const existing = photoLibrary.find(item => item.hash === hash);
+          if (existing) {
+            duplicates.push(file.originalname);
+            fs.rmSync(file.path, { force: true });
+            continue;
+          }
           const filename = hash + (extByMime[file.mimetype] || '.img');
           const destination = path.join(LIBRARY_DIR, filename);
           if (fs.existsSync(destination)) fs.rmSync(file.path, { force: true });
@@ -821,7 +827,10 @@ app.post('/api/content/upload', (req, res) => {
       for (const file of (req.files || [])) {
         const buffer = fs.readFileSync(file.path);
         const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-        if (batchHashes.has(hash)) { duplicates.push(file.originalname); continue; }
+        if (batchHashes.has(hash) || contentLibrary.some(item => item.hash === hash)) {
+          duplicates.push(file.originalname);
+          continue;
+        }
         batchHashes.add(hash);
         const ext = ({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif'})[file.mimetype] || '.img';
         const id = crypto.randomUUID();
