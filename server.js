@@ -903,6 +903,32 @@ app.post('/api/content/upload', (req, res) => {
     } finally { removeTempFiles(req.files); }
   });
 });
+async function extractContentCaptionWithVerification(buffer, mime, operation = 'Content OCR') {
+  const inlineImage = { inline_data: { mime_type: mime, data: buffer.toString('base64') } };
+  const languageRule = settings.fontManager?.enabled === true
+    ? 'Keep English text in English. For Hindi or other non-English text, transliterate faithfully into natural Hinglish/Roman letters only when necessary for the selected L Font. Never translate the meaning or omit a word.'
+    : 'Keep the exact language and script visible in the image. Do not translate, transliterate, rewrite, summarize, correct spelling, or invent words.';
+  const extractionPrompt = 'Act as a careful OCR transcriber. Read the main Shayari, poem, quote, joke, or meaningful post text in this image. Transcribe EVERY visible line and EVERY word in its original order. Read line by line from beginning to end; do not skip short words, repeated words, words near the edges, or the final line. Preserve punctuation and line breaks. Ignore only clearly separate account handles, page credits, watermarks, signatures, advertisements, and unrelated UI/decorations. Do not confuse decorative font glyphs or emojis with missing letters. ' + languageRule + ' Do NOT add emojis, explanations, labels, or guessed words. If a character is genuinely unreadable, mark only that part as [unclear] rather than silently dropping it. If no main post text is readable, return exactly [NO_TEXT]. Return only the transcription.';
+  const first = await generateGeminiWithFailover({
+    contents: [{ parts: [{ text: extractionPrompt }, inlineImage] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 1200 }
+  }, operation + ' first pass');
+  const firstText = String(first.data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '');
+  if (!firstText || firstText === '[NO_TEXT]') return '[NO_TEXT]';
+  const verificationPrompt = 'Verify and correct this OCR transcription against the attached image. Re-read the image line by line and compare EVERY word in the candidate with the visible text. Restore any omitted words, missing short words, repeated words, punctuation, and complete final lines. Remove any word that is not actually visible. Keep the image wording and order exactly; do not paraphrase, summarize, translate, or add emojis. ' + languageRule + ' If a character cannot be read confidently, mark it [unclear] instead of guessing. Ignore separate watermarks, signatures, page handles, and unrelated UI. Return only the fully checked transcription. Candidate transcription:' + '\n' + firstText;
+  try {
+    const verified = await generateGeminiWithFailover({
+      contents: [{ parts: [{ text: verificationPrompt }, inlineImage] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 1200 }
+    }, operation + ' verification pass');
+    const checked = String(verified.data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '');
+    return checked && checked !== '[NO_TEXT]' ? checked : firstText;
+  } catch (error) {
+    console.warn('[Content OCR] Verification pass failed; keeping first transcription:', error.message);
+    return firstText;
+  }
+}
+
 app.post('/api/content/ocr', async (_req, res) => {
   const hasGeminiKey = settings.apiKeys.some(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
   if (!hasGeminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में ACTIVE Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
@@ -913,12 +939,7 @@ app.post('/api/content/ocr', async (_req, res) => {
       const filePath = path.join(CONTENT_DIR, item.filename);
       const buffer = fs.readFileSync(filePath);
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
-      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. ${settings.fontManager?.enabled===true?'Preserve the main content language and wording. If the content is clearly English, keep it in English; otherwise convert only as needed into natural Hinglish written in Latin/Roman letters so the selected L Font can be applied. Do not translate non-English content into English.':'Preserve the main content original language, words, spelling, punctuation, and line breaks. Do not translate, rewrite, correct, summarize, or invent any words.'} Add only suitable emojis into the extracted caption: place one meaningful emoji after approximately every two words, consistently on every line. Select emojis that match the nearby words, joke punchline, poetic emotion, or image theme; avoid random filler and avoid repeating one emoji throughout. Keep all original words and their order unchanged; emojis are the only additions. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const { data: payload } = await generateGeminiWithFailover({
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: buffer.toString('base64') } }] }],
-        generationConfig: { temperature: 0 }
-      }, 'Content OCR');
-      const caption = String(payload.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim() || '');
+      const caption = await extractContentCaptionWithVerification(buffer, mime, 'Content OCR');
       if (!caption || caption === '[NO_TEXT]') { item.status='no-text'; item.caption=''; }
       else { item.caption=caption; item.status='ready'; }
       processed++;
@@ -951,14 +972,9 @@ async function runContentPostingCycle() {
       if (!geminiKeysAvailable) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
-      const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. ${settings.fontManager?.enabled===true?'Preserve the main content language and wording. If the content is clearly English, keep it in English; otherwise convert only as needed into natural Hinglish written in Latin/Roman letters so the selected L Font can be applied. Do not translate non-English content into English.':'Preserve the main content original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Do not translate, rewrite, correct, summarize, or invent words.'} Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const { data: payload } = await generateGeminiWithFailover({
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: imageBuffer.toString('base64') } }] }],
-        generationConfig: { temperature: 0 }
-      }, 'Content photo extraction');
-      const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
+      const extracted = await extractContentCaptionWithVerification(imageBuffer, mime, 'Content photo extraction');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
-      item.caption = applyAiEmojiCadence(extracted);
+      item.caption = extracted;
     }
     item.status = 'sending';
     item.sentGroups = Array.isArray(item.sentGroups) ? item.sentGroups : [];
