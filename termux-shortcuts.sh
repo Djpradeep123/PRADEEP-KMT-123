@@ -30,7 +30,7 @@ kmt_r() {
 
 kmt_u() {
   cd "$BOT_DIR" || return 1
-  git pull origin main && npm install && node --check server.js
+  git pull origin main && npm install && npm run check
 }
 
 kmt_l() {
