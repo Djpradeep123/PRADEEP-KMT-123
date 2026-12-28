@@ -1095,14 +1095,20 @@ async function connectWhatsAppForPairing(phoneNumber) {
           return;
         }
 
+        const requiresManualLogin = code === DisconnectReason.loggedOut;
         waStatus = {
           connected: false,
-          state: 'disconnected',
-          phone: null,
+          state: requiresManualLogin ? 'disconnected' : 'reconnecting',
+          phone: phoneNumber,
           name: null,
           profilePic: null,
           lastError: message
         };
+        if (!requiresManualLogin) {
+          scheduleWhatsAppReconnect(message);
+        } else {
+          console.error('[WhatsApp] Account logged out; manual relinking is required.');
+        }
       }
     });
   };
@@ -1209,7 +1215,9 @@ async function restoreWhatsAppSession() {
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
         if (waSocket === sock) waSocket = null;
         const message = `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`;
-        const requiresManualLogin = code === DisconnectReason.loggedOut || code === DisconnectReason.forbidden || code === DisconnectReason.badSession;
+        // Network loss (408), stream restart (515), and other transient errors
+        // must retry. Only an explicit WhatsApp logout (401) requires relinking.
+        const requiresManualLogin = code === DisconnectReason.loggedOut;
         waStatus = {
           connected: false,
           state: requiresManualLogin ? 'disconnected' : 'reconnecting',
