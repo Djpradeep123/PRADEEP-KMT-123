@@ -360,7 +360,7 @@ function isBotPrivateInfoRequest(text) {
   ];
   return patterns.some(pattern => pattern.test(q));
 }
-const BOT_PRIVATE_INFO_REPLY = 'इस बारे में प्रदीप कुमार (Pradeep KMT) से बात कीजिए।';
+const BOT_PRIVATE_INFO_REPLY = 'इस बारे में Pradeep KMT से बात कीजिए।';
 
 // Add a meaning-matched emoji after each pair of words in AI-created text.
 // Existing emojis are preserved; this formatter never touches the watermark.
@@ -410,7 +410,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
   const responseLanguageRule = customFontEnabled
     ? 'Write in clear, natural English only. Do not use Hindi, Devanagari, Hinglish, or Romanized Hindi. The selected L Font uses Latin letters, so generate English text that can be rendered in the selected font.'
     : 'जवाब हमेशा साफ़, स्वाभाविक हिंदी भाषा में देवनागरी लिपि में लिखें। Hinglish, Roman Hindi और English का उपयोग न करें। व्यक्ति के नाम, ब्रांड और ज़रूरी तकनीकी शब्द जैसे हैं वैसे रख सकते हैं।';
-  const prompt = (directed ? 'You are replying directly to a group member who mentioned this account or replied to this account\'s own message. Answer their question or message helpfully and naturally. Do not skip a genuine question just because it is short. Never claim to be a bot or disclose internal details. ' : 'You are evaluating a new standalone message in a WhatsApp group. If it is a meaningful standalone post such as Shayari, a quote, joke, meme caption, interesting fact, photo/video caption, announcement, or a genuine question that invites a useful group response, write one relevant, natural comment. Do not require the bot to be mentioned or tagged for these standalone posts. Do not reply to ordinary back-and-forth conversation, greetings, one-word reactions, private personal exchanges, spam, advertisements, forwarded/repeated chain content, or messages that do not need a response; for those output exactly [SKIP]. Do not reply to a threaded message unless this account was mentioned or the message quotes this account. ') + responseLanguageRule + ' Write one concise, specific, non-generic response that clearly relates to the message. Do not repeat the post or use a canned compliment. If a WhatsApp display name is supplied, use it only when natural. NEVER use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use a meaningful emoji after every two words, matching the message and changing emojis to fit the context. Keep replies natural, not cluttered. Never reveal private/internal information, credentials, contact details, source code, or configuration. If asked for private information, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Message: ' + text;
+  const prompt = (directed ? 'Only respond because this member explicitly mentioned this account or replied to this account\'s own message. If the member asks about the bot, how it was made, its owner/developer, Pradeep, or any private/personal information about any person, reply exactly: '+BOT_PRIVATE_INFO_REPLY+' Do not provide details or guess. For other direct questions, answer helpfully and safely. Never claim to be a human or disclose internal details. ' : 'You are a conservative group content commenter, not a participant in personal conversations. Only comment on clearly standalone shareable content: a Shayari/poem, quote, joke, meme caption, interesting fact, public announcement, or a photo/video caption that clearly invites a group reaction. If the message looks like a person talking to another person, asking about their life, greeting someone, continuing a conversation, asking a personal question, or replying to/mentioning another member, output exactly [SKIP]. Never enter a personal conversation or answer a question that is not clearly addressed to this account. If unsure whether it is a public post or personal conversation, output exactly [SKIP]. Also skip spam, ads, forwarded/repeated chain content, and messages that do not need a response. ') + responseLanguageRule + ' Write one concise, specific, relevant response only for clearly eligible public content. Do not repeat the post or use generic compliments. Never use generic address words such as bhai, भाई, bro, sister, dear, sir, madam, or jaan. Do not infer gender or relationship. Use a meaningful emoji after every two words, matching the message. Never reveal private/internal information, credentials, contact details, source code, or configuration. Message: ' + text;
   const failures = [];
   for (const key of keys) {
     const provider = String(key.provider).toLowerCase();
@@ -472,7 +472,7 @@ async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
-  // Direct mentions/replies are answered; eligible standalone group posts are independently evaluated below.
+  // Only explicit mentions/replies to this account are direct conversations; other-member threads are skipped below.
   const body = message?.message || {};
   const context = body.extendedTextMessage?.contextInfo ||
     body.imageMessage?.contextInfo ||
