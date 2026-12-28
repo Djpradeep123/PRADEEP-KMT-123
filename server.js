@@ -748,6 +748,12 @@ async function runContentPostingCycle() {
   if (contentPostingBusy || !settings.modes.content || !waStatus.connected || !waSocket) return;
   const groups = Array.isArray(settings.postingGroups) ? settings.postingGroups : [];
   if (!groups.length) return;
+  const hasActiveGeminiKey = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+  const needsGemini = contentLibrary.some(entry => !entry.caption && ['pending','ready','sending','error'].includes(entry.status));
+  if (needsGemini && !hasActiveGeminiKey) {
+    stopPostingMode('content', 'Content OCR के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');
+    return;
+  }
   const now = Date.now();
   const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
   if (!item) { stopPostingMode('content', contentLibrary.length ? 'सभी Content photos पोस्ट हो चुकी हैं या उनमें पढ़ने योग्य टेक्स्ट नहीं मिला।' : 'Content Photo Library खाली हो गई है।'); return; }
@@ -797,8 +803,12 @@ async function runContentPostingCycle() {
   } catch (error) {
     item.status = 'error';
     item.error = String(error.message || 'Content posting failed').slice(0, 300);
-    item.nextRetryAt = new Date(Date.now() + (error.allGeminiKeysExhausted ? 10 * 60 * 1000 : 30000)).toISOString();
     writeContentLibrary(contentLibrary);
+    if (error.allGeminiKeysExhausted || /^No ACTIVE Gemini API key is available/.test(item.error)) {
+      stopPostingMode('content', 'सभी उपलब्ध Gemini API keys की quota समाप्त है या कोई ACTIVE key नहीं बची। API Manager ठीक करके Content mode फिर चालू करें।');
+    } else {
+      item.nextRetryAt = new Date(Date.now() + 30000).toISOString();
+    }
     console.error('[Content] Posting failed; item retained for retry:', item.error);
   } finally { contentPostingBusy = false; }
 }
@@ -889,7 +899,9 @@ async function runAiPostingCycle(){
  if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
  const hasGeminiKey=settings.apiKeys.some(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
- if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;} if(!groups.length||!hasGeminiKey)return;
+ if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;}
+ if(!groups.length)return;
+ if(!hasGeminiKey){stopPostingMode('ai','AI Photo Caption के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');return;}
  aiPostingBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
@@ -912,7 +924,12 @@ async function runAiPostingCycle(){
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
    if(done){const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);}
- }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
+ }catch(e){
+  console.error('[AI] Photo retained for retry:',e.message);
+  if(e.allGeminiKeysExhausted || /^No ACTIVE Gemini API key is available/.test(String(e.message||''))) {
+   stopPostingMode('ai','सभी उपलब्ध Gemini API keys की quota समाप्त है या कोई ACTIVE key नहीं बची। API Manager ठीक करके AI mode फिर चालू करें।');
+  }
+ }
  finally{aiPostingBusy=false;}
 }
 async function runFunPostingCycle(){
