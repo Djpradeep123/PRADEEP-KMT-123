@@ -2,7 +2,7 @@ name: Node.js syntax check
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'audit/**']
   pull_request:
     branches: [main]
 

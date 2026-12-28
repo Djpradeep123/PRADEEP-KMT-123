@@ -97,108 +97,86 @@ async function loadSettings() {
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
     
-let savedCustomFonts = [];
-function renderCustomFontOptions(selectedId) {
-  const grid=$('#font-manager-options');
-  if(!grid)return;
-  grid.querySelectorAll('[data-custom-font-card]').forEach(node=>node.remove());
-  savedCustomFonts.forEach(font=>{
-    const label=document.createElement('label');label.className='font-option';label.dataset.customFontCard='1';
-    const radio=document.createElement('input');radio.type='radio';radio.name='custom-font';radio.value=font.id;radio.checked=String(selectedId||'')===font.id;radio.addEventListener('change',()=>{if(radio.checked)$('#font-manager-enabled').checked=true;});
-    const title=document.createElement('span');title.className='font-option-title';title.textContent='Font '+String(7+savedCustomFonts.indexOf(font)).padStart(2,'0')+' · '+font.name;
-    const sample=document.createElement('span');sample.className='font-sample';sample.textContent=font.sample||font.lower;
-    const remove=document.createElement('button');remove.type='button';remove.className='text-button';remove.textContent='Delete this font';
-    remove.addEventListener('click',async event=>{event.preventDefault();event.stopPropagation();if(!await showConfirm({title:'Delete custom font?',message:'This removes only this saved custom font. Other fonts remain unchanged.',confirmText:'Delete',danger:true}))return;savedCustomFonts=savedCustomFonts.filter(item=>item.id!==font.id);if(String(selectedId)===font.id){const fallback=grid.querySelector('input[name="custom-font"][value="1"]');if(fallback)fallback.checked=true;}renderCustomFontOptions(document.querySelector('input[name="custom-font"]:checked')?.value||'1');$('#new-font-note').textContent='Font removed from the editor. Press Save Font Settings to confirm the change.';});
-    label.append(radio,title,sample,remove);grid.append(label);
-  });
-}
-function splitFontGraphemes(value){
- const clean=String(value||'').replace(/\s/gu,'');
- if(typeof Intl.Segmenter!=='undefined')return [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(clean)].map(item=>item.segment);
- return Array.from(clean);
-}
-function buildFontFromSample(value){
- const glyphs=splitFontGraphemes(value),map={},unsupported=[];
- for(const glyph of glyphs){
-  const points=[...glyph].map(ch=>ch.codePointAt(0));
-  if(points.some(cp=>cp===0xfffd||cp===0x25a1||cp===0x25a0||(cp>=0xe000&&cp<=0xf8ff)||(cp>=0xf0000&&cp<=0xffffd)||(cp>=0x100000&&cp<=0x10fffd))){unsupported.push(glyph);continue;}
-  const normalized=glyph.normalize('NFKD').replace(/\p{M}/gu,'');
-  if(!/^[A-Za-z0-9]$/.test(normalized))continue;
-  if(!Object.prototype.hasOwnProperty.call(map,normalized))map[normalized]=glyph;
- }
- const lowerCount=Object.keys(map).filter(key=>/^[a-z]$/.test(key)).length;
- const upperCount=Object.keys(map).filter(key=>/^[A-Z]$/.test(key)).length;
- const digitCount=Object.keys(map).filter(key=>/^[0-9]$/.test(key)).length;
- return {map,lowerCount,upperCount,digitCount,unsupportedCount:unsupported.length,totalMapped:lowerCount+upperCount+digitCount};
-}
-function getNewFontPreview(){
- const sample=$('#new-font-alphabet')?.value||'';
- const built=buildFontFromSample(sample);
- const source=String($('#new-font-preview-input')?.value||'');
- if(!sample.trim()||Object.keys(built.map).length<1)return {ok:false,text:'Paste a styled sample with at least one recognizable Latin letter. Some decorative symbols may be kept as sample decoration but cannot be converted automatically.'};
- const text=[...source].map(ch=>built.map[ch]||ch).join('');
- return {ok:true,map:built.map,text,lowerCount:built.lowerCount,upperCount:built.upperCount,unsupportedCount:built.unsupportedCount,totalMapped:built.totalMapped,digitCount:built.digitCount};
-}
-['new-font-alphabet','new-font-preview-input'].forEach(id=>$('#'+id)?.addEventListener('input',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.ok?result.text:result.text;}));
-$('#preview-new-font')?.addEventListener('click',()=>{const result=getNewFontPreview();$('#new-font-preview').textContent=result.text;$('#new-font-note').textContent=result.ok?'Preview updated · '+result.lowerCount+' lowercase and '+result.upperCount+' uppercase glyphs detected.':'Paste a styled sample containing uppercase and lowercase letters.';});
-$('#add-new-font')?.addEventListener('click',()=>{
- const name=$('#new-font-name').value.trim(),result=getNewFontPreview();
- if(!name){$('#new-font-note').textContent='Enter a font name.';return;}
- if(!result.ok){$('#new-font-note').textContent=result.text;return;}
- if(savedCustomFonts.length>=100){$('#new-font-note').textContent='Maximum 100 custom fonts reached.';return;}
- const id='custom-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
- savedCustomFonts.push({id,name,map:result.map,lower:'',upper:'',sample:$('#new-font-alphabet').value.trim().slice(0,500)});
- renderCustomFontOptions(id);
- const radio=document.querySelector('input[name="custom-font"][value="'+id+'"]');if(radio)radio.checked=true;
- $('#font-manager-enabled').checked=true;
- $('#new-font-note').textContent='Font sample added · '+result.totalMapped+'/62 letters and digits detected'+(result.unsupportedCount?' · '+result.unsupportedCount+' unsupported box/private-use glyph(s) cannot be converted':'')+'. Saving to dashboard…';$('#save-font-manager')?.click();
-});
 function openFontManager() {
-  const modal=$('#font-manager-modal');
-  if(!modal)return;
-  modal.hidden=false;document.body.classList.add('modal-open');
+  const modal = $('#font-manager-modal');
+  if (!modal) return;
+  modal.hidden = false;
+  document.body.classList.add('modal-open');
 }
 function closeFontManager() {
-  const modal=$('#font-manager-modal');
-  if(modal){modal.hidden=true;document.body.classList.remove('modal-open');}
+  const modal = $('#font-manager-modal');
+  if (modal) {
+    modal.hidden = true;
+    document.body.classList.remove('modal-open');
+  }
 }
-$('#open-font-manager')?.addEventListener('click',async()=>{
+$('#open-font-manager')?.addEventListener('click', async () => {
   openFontManager();
-  try{
-    const d=await fetch('/api/settings',{cache:'no-store'}).then(r=>r.json());
-    const fm=d.fontManager||{};
-    savedCustomFonts=Array.isArray(fm.fonts)?fm.fonts:[];
-    renderCustomFontOptions(String(fm.fontId||'1'));
-    $('#font-manager-enabled').checked=!!fm.enabled;
-    $$('#font-manager-options input[name="custom-font"]').forEach(input=>{input.onchange=()=>{if(input.checked)$('#font-manager-enabled').checked=true;};});
-    const selected=String(fm.fontId||1);
-    const radio=document.querySelector('input[name="custom-font"][value="'+selected+'"]');
-    if(radio)radio.checked=true;
-    $$('.font-format-choice').forEach(input=>input.checked=Array.isArray(fm.formats)&&fm.formats.includes(input.value));
-  }catch(error){$('#font-manager-note').textContent='Saved settings load nahi ho paayi: '+error.message;}
+  const note = $('#font-manager-note');
+  try {
+    const response = await fetch('/api/settings', { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    const fm = data.fontManager || {};
+    $('#font-manager-enabled').checked = fm.enabled === true;
+    const fontId = /^[1-7]$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
+    const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
+    if (selected) selected.checked = true;
+    $$('.font-format-choice').forEach(input => {
+      input.checked = Array.isArray(fm.formats) && fm.formats.includes(input.value);
+    });
+    note.textContent = 'Saved font settings loaded.';
+  } catch (error) {
+    note.textContent = 'Saved settings load nahi ho paayi: ' + error.message;
+  }
 });
-$('#close-font-manager')?.addEventListener('click',closeFontManager);
-$('#font-manager-modal')?.addEventListener('click',e=>{if(e.target===$('#font-manager-modal'))closeFontManager();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#font-manager-modal')&&!$('#font-manager-modal').hidden)closeFontManager();});
-$('#save-font-manager')?.addEventListener('click',async()=>{
-  const selected=document.querySelector('input[name="custom-font"]:checked');
-  const note=$('#font-manager-note');
-  if(!selected){note.textContent='Pehle ek font select karein.';return;}
-  const button=$('#save-font-manager');button.disabled=true;note.textContent='Saving…';
-  try{
-    const payload={enabled:$('#font-manager-enabled').checked,fontId:String(selected.value),formats:$$('.font-format-choice:checked').map(input=>input.value),fonts:savedCustomFonts};
-    const response=await fetch('/api/font-manager',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.ok)throw new Error(result.error||('Save failed (HTTP '+response.status+')'));
-    const verify=await fetch('/api/settings',{cache:'no-store'});
-    const saved=await verify.json();
-    const fm=saved.fontManager||{};
-    const stable=value=>JSON.stringify(value,(key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(k=>[k,item[k]])):item);if(!!fm.enabled!==payload.enabled||String(fm.fontId)!==payload.fontId||stable([...(fm.formats||[])].sort())!==stable([...payload.formats].sort())||stable(fm.fonts||[])!==stable(payload.fonts))throw new Error('Server did not confirm the saved font settings and exact font mapping.');
-    savedCustomFonts=Array.isArray(fm.fonts)?fm.fonts:[];
-    note.textContent='Saved · '+(savedCustomFonts.length)+' custom font(s) · '+payload.formats.length+' internal format(s).';
-    showToast('L Font Manager settings saved.','success');
-  }catch(error){note.textContent='Save failed: '+error.message;showToast('Font settings save nahi hui: '+error.message,'error');}
-  finally{button.disabled=false;}
+$('#close-font-manager')?.addEventListener('click', closeFontManager);
+$('#font-manager-modal')?.addEventListener('click', event => {
+  if (event.target === $('#font-manager-modal')) closeFontManager();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('#font-manager-modal') && !$('#font-manager-modal').hidden) closeFontManager();
+});
+$('#save-font-manager')?.addEventListener('click', async () => {
+  const selected = document.querySelector('input[name="font-id"]:checked');
+  const note = $('#font-manager-note');
+  if (!selected) {
+    note.textContent = 'Pehle ek built-in font select karein.';
+    return;
+  }
+  const button = $('#save-font-manager');
+  button.disabled = true;
+  note.textContent = 'Saving…';
+  try {
+    const payload = {
+      enabled: $('#font-manager-enabled').checked,
+      fontId: String(selected.value),
+      formats: $$('.font-format-choice:checked').map(input => input.value)
+    };
+    const response = await fetch('/api/font-manager', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) throw new Error(result.error || ('Save failed (HTTP ' + response.status + ')'));
+    const verifyResponse = await fetch('/api/settings', { cache: 'no-store' });
+    if (!verifyResponse.ok) throw new Error('Could not verify saved settings.');
+    const saved = await verifyResponse.json();
+    const fm = saved.fontManager || {};
+    const stable = value => JSON.stringify(value);
+    if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
+        stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
+      throw new Error('Server did not confirm the selected font settings.');
+    }
+    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' formatting option(s).';
+    showToast('L Font Manager settings saved.', 'success');
+  } catch (error) {
+    note.textContent = 'Save failed: ' + error.message;
+    showToast('Font settings save nahi hui: ' + error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
 });
 
 loadPostingGap();

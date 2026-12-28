@@ -88,7 +88,7 @@ const defaults = {
   groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
   watermark: '',
   postFormat: '',
-  fontManager: { enabled: false, fontId: '1', formats: [], fonts: [] },
+  fontManager: { enabled: false, fontId: '1', formats: [] },
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
@@ -119,6 +119,13 @@ function writeSettings(next) {
 }
 
 let settings = readSettings();
+settings.fontManager = {
+  enabled: settings.fontManager?.enabled === true,
+  fontId: /^[1-7]$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  formats: Array.isArray(settings.fontManager?.formats)
+    ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
+    : []
+};
 // Clean only byte-for-byte duplicate provider keys already stored by older dashboard versions.
 // Different keys are never merged or deleted automatically.
 if (Array.isArray(settings.apiKeys)) {
@@ -168,7 +175,6 @@ const FORMAT_LABELS = {
   H: 'Smart Highlight', N: 'Single Line Frame'
 };
 
-const CUSTOM_FONT_SAMPLES = [{"name":"Royal Symbols","sample":"●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●"},{"name":"Decorative Mix","sample":"(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔"},{"name":"Bold Stylish","sample":"[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]"},{"name":"Royal Decorative","sample":"𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥"},{"name":"Elegant Symbols","sample":"*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*"},{"name":"Soft Spaced","sample":"🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣"}];
 // Each font uses a distinct decorative Latin alphabet instead of the generic
 // mathematical-bold/italic blocks. Unmapped characters remain unchanged.
 const CUSTOM_FONT_ALPHABETS = {
@@ -191,32 +197,20 @@ const CUSTOM_FONT_UPPER = {
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
-  const savedFonts = Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : [];
-  const custom = savedFonts.find(font => String(font.id) === id);
-  const value = String(text || '');
+  const value = String(text ?? '');
+  const lowerText = CUSTOM_FONT_ALPHABETS[Number(id)] || '';
+  const upperText = CUSTOM_FONT_UPPER[Number(id)] || '';
   const splitGlyphs = input => typeof Intl.Segmenter !== 'undefined'
-    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input || ''))].map(item => item.segment)
-    : Array.from(String(input || ''));
-  if (custom && custom.map && typeof custom.map === 'object' && !Array.isArray(custom.map)) {
-    const map = custom.map;
-    // Apply by grapheme cluster so combining marks/variation selectors already
-    // present in generated text are not detached from their base character.
-    return splitGlyphs(value).map(glyph => {
-      if (typeof map[glyph] === 'string') return map[glyph];
-      const normalized = glyph.normalize('NFKD').replace(/\p{M}/gu, '');
-      if (/^[A-Za-z0-9]$/.test(normalized) && typeof map[normalized] === 'string') return map[normalized];
-      return glyph;
-    }).join('');
-  }
-  const lowerText = custom?.lower || CUSTOM_FONT_ALPHABETS[Number(id)] || '';
-  const upperText = custom?.upper || CUSTOM_FONT_UPPER[Number(id)] || '';
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(input ?? ''))].map(item => item.segment)
+    : Array.from(String(input ?? ''));
   const lower = splitGlyphs(lowerText);
   const upper = splitGlyphs(upperText);
-  if (lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^[1-7]$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   return splitGlyphs(value).map(glyph => upperMap.get(glyph) || lowerMap.get(glyph) || glyph).join('');
 }
+
 function applyPostingStyle(text, mode) {
   const value = String(text ?? '');
   const manager = settings.fontManager && typeof settings.fontManager === 'object'
@@ -227,10 +221,7 @@ function applyPostingStyle(text, mode) {
   // overwrite the legacy Self Chat selection when L is switched OFF.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    const hasCustomFont = Array.isArray(manager.fonts) &&
-      manager.fonts.some(font => String(font?.id) === fontId);
-    const hasBuiltInFont = /^[1-7]$/.test(fontId);
-    if (hasCustomFont || hasBuiltInFont) {
+    if (/^[1-7]$/.test(fontId)) {
       let styled = applyCustomFont(value, fontId);
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
@@ -357,8 +348,12 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false)
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 120 } })
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error?.message || 'Gemini HTTP ' + response.status);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const error = makeProviderError(data, 'Gemini HTTP ' + response.status);
+          markGeminiKeyFailure(key, error, response.status);
+          throw error;
+        }
         reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
       } else if (provider.includes('openai')) {
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -723,8 +718,8 @@ app.post('/api/content/upload', (req, res) => {
   });
 });
 app.post('/api/content/ocr', async (_req, res) => {
-  const geminiKey = settings.apiKeys.find(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
-  if (!geminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
+  const hasGeminiKey = settings.apiKeys.some(item => String(item.provider).toLowerCase().includes('gemini') && item.secret && item.status === 'active');
+  if (!hasGeminiKey) return res.status(503).json({ error: 'AI से फोटो का टेक्स्ट पढ़ने के लिए API Manager में ACTIVE Gemini key जोड़ें। फोटो लाइब्रेरी में जोड़ने के लिए API key जरूरी नहीं है।' });
   const pending = contentLibrary.filter(item => item.status === 'pending');
   let processed = 0, failed = 0;
   for (const item of pending) {
@@ -733,12 +728,10 @@ app.post('/api/content/ocr', async (_req, res) => {
       const buffer = fs.readFileSync(filePath);
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, and line breaks. Do not translate, rewrite, correct, summarize, or invent any words. Add only suitable emojis into the extracted caption: place one meaningful emoji after approximately every two words, consistently on every line. Select emojis that match the nearby words, joke punchline, poetic emotion, or image theme; avoid random filler and avoid repeating one emoji throughout. Keep all original words and their order unchanged; emojis are the only additions. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0}})
-      });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      const { data: payload } = await generateGeminiWithFailover({
+        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: buffer.toString('base64') } }] }],
+        generationConfig: { temperature: 0 }
+      }, 'Content OCR');
       const caption = String(payload.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim() || '');
       if (!caption || caption === '[NO_TEXT]') { item.status='no-text'; item.caption=''; }
       else { item.caption=caption; item.status='ready'; }
@@ -757,38 +750,26 @@ async function runContentPostingCycle() {
   if (!groups.length) return;
   const now = Date.now();
   const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
+  if (item && !item.caption) {
+    const hasActiveGeminiKey = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+    if (!hasActiveGeminiKey) {
+      stopPostingMode('content', 'Content OCR के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');
+      return;
+    }
+  }
   if (!item) { stopPostingMode('content', contentLibrary.length ? 'सभी Content photos पोस्ट हो चुकी हैं या उनमें पढ़ने योग्य टेक्स्ट नहीं मिला।' : 'Content Photo Library खाली हो गई है।'); return; }
   contentPostingBusy = true;
   try {
     if (!item.caption) {
-      const geminiKeys = settings.apiKeys.filter(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
-      if (!geminiKeys.length) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
+      const geminiKeysAvailable = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+      if (!geminiKeysAvailable) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. Do not translate, rewrite, correct, summarize, or invent words. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      let payload = null, lastGeminiError = null;
-      for (const geminiKey of geminiKeys) {
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
-        });
-        const result = await response.json();
-        if (!response.ok) {
-          lastGeminiError = new Error(result.error?.message || 'Gemini OCR failed.');
-          if (response.status === 429 || /quota|resource_exhausted|rate.?limit/i.test(lastGeminiError.message)) {
-            console.warn('[Content] Gemini key quota/rate limit; trying next active key.');
-            continue;
-          }
-          throw lastGeminiError;
-        }
-        payload = result;
-        break;
-      }
-      if (!payload) {
-        const exhausted = new Error('सभी ' + geminiKeys.length + ' ACTIVE Gemini keys पर quota/rate limit आया। आखिरी त्रुटि: ' + String(lastGeminiError?.message||'Unknown error').slice(0,220));
-        exhausted.allGeminiKeysExhausted = true;
-        throw exhausted;
-      }
+      const { data: payload } = await generateGeminiWithFailover({
+        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: imageBuffer.toString('base64') } }] }],
+        generationConfig: { temperature: 0 }
+      }, 'Content photo extraction');
       const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
       item.caption = applyAiEmojiCadence(extracted);
@@ -823,8 +804,12 @@ async function runContentPostingCycle() {
   } catch (error) {
     item.status = 'error';
     item.error = String(error.message || 'Content posting failed').slice(0, 300);
-    item.nextRetryAt = new Date(Date.now() + (error.allGeminiKeysExhausted ? 10 * 60 * 1000 : 30000)).toISOString();
     writeContentLibrary(contentLibrary);
+    if (error.allGeminiKeysExhausted || /^No ACTIVE Gemini API key is available/.test(item.error)) {
+      stopPostingMode('content', 'सभी उपलब्ध Gemini API keys की quota समाप्त है या कोई ACTIVE key नहीं बची। API Manager ठीक करके Content mode फिर चालू करें।');
+    } else {
+      item.nextRetryAt = new Date(Date.now() + 30000).toISOString();
+    }
     console.error('[Content] Posting failed; item retained for retry:', item.error);
   } finally { contentPostingBusy = false; }
 }
@@ -914,20 +899,24 @@ async function runManualPostingCycle(){
 async function runAiPostingCycle(){
  if(aiPostingBusy||!settings.modes.ai||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- const key=settings.apiKeys.find(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
- if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;} if(!groups.length||!key)return;
+ const hasGeminiKey=settings.apiKeys.some(x=>String(x.provider).toLowerCase().includes('gemini')&&x.secret&&x.status==='active');
+ if(!photoLibrary.length){stopPostingMode('ai','Shared Photo Library में फोटो खत्म हो गई हैं।');return;}
+ if(!groups.length)return;
  aiPostingBusy=true;
  try{
   const photo=photoLibrary[0],file=path.join(LIBRARY_DIR,path.basename(photo.filename));
   if(!fs.existsSync(file))throw new Error('AI photo missing; retained in library.');
   const buffer=await fs.promises.readFile(file),mime=photo.type||'image/jpeg';
   let job=aiQueue.find(x=>x.photoHash===photo.hash);
+  if(!job&&!hasGeminiKey){stopPostingMode('ai','AI Photo Caption के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');return;}
   if(!job){
   const language='Hindi (Devanagari only; do not use Hinglish, Roman Hindi, or English)',kind=String(settings.aiType||'Auto choose');
   const recentExamples=recentAiCaptions.slice(-12).map((x,i)=>(i+1)+'. '+x).join('\n');
    const prompt='Carefully inspect the attached photo and create ONE fresh WhatsApp caption in '+language+'. Requested content mode: '+kind+'. If mode is Auto choose, first decide what best fits THIS photo: write a joke only when the scene naturally supports a genuinely funny, witty observation; otherwise write a meaningful, expressive Shayari. Do not force jokes onto every image and do not turn every image into a mirror/beauty/looks compliment. Describe or creatively connect to specific visible details, mood, activity, setting, colors, objects, or situation in this particular photo. Across a batch of different photos, make every caption substantially different in idea, angle, opening words, structure, and punchline/theme. Avoid generic repeated templates and never reuse or lightly rephrase these recent captions:\n'+(recentExamples||'None yet')+'\nWrite only natural, polished Hindi in Devanagari script with a clear joke setup/punchline when choosing a joke, or poetic imagery/emotion when choosing Shayari. Do not write Hinglish, Roman Hindi, or English. IMPORTANT EMOJI STYLE: in the actual Shayari/joke caption itself, place a semantically matching emoji after every two words (two words + one emoji), consistently on every line. Choose each emoji to match the exact meaning, emotion, object, scene, or poetic image in the nearby words; for example, nature words get nature emojis, romantic lines get fitting heart/flower emojis, and funny punchlines get laughing emojis. Do not use random or repetitive filler emojis, do not keep reusing the same emoji sequence across captions, and never insert emojis inside words. Keep the caption attractive and readable. Return only the caption. Do not mention AI, photo analysis, or add a watermark.';
-  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.8}})});
-  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||'Gemini generation failed.');
+  const { data } = await generateGeminiWithFailover({
+   contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],
+   generationConfig:{temperature:0.8}
+  },'AI photo caption');
   const raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
@@ -936,7 +925,12 @@ async function runAiPostingCycle(){
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
    if(done){const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);}
- }catch(e){console.error('[AI] Photo retained for retry:',e.message);}
+ }catch(e){
+  console.error('[AI] Photo retained for retry:',e.message);
+  if(e.allGeminiKeysExhausted || /^No ACTIVE Gemini API key is available/.test(String(e.message||''))) {
+   stopPostingMode('ai','सभी उपलब्ध Gemini API keys की quota समाप्त है या कोई ACTIVE key नहीं बची। API Manager ठीक करके AI mode फिर चालू करें।');
+  }
+ }
  finally{aiPostingBusy=false;}
 }
 async function runFunPostingCycle(){
@@ -1113,34 +1107,26 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    const formats = Array.isArray(req.body?.formats) ? [...new Set(req.body.formats.map(v => String(v).toUpperCase()).filter(v => ['B','I','M','F','Q','H','N'].includes(v)))] : [];
-    const fonts = Array.isArray(req.body?.fonts) ? req.body.fonts : (Array.isArray(settings.fontManager?.fonts) ? settings.fontManager.fonts : []);
-    if (fonts.length > 100) return res.status(400).json({ ok:false, error:'Maximum 100 custom fonts allowed.' });
-    const cleanFonts = fonts.map((font, index) => {
-      const id = String(font?.id || '').trim();
-      const name = String(font?.name || '').trim().slice(0,48);
-      const lower = String(font?.lower || '');
-      const upper = String(font?.upper || '');
-      const map = font?.map && typeof font.map === 'object' && !Array.isArray(font.map) ? font.map : null;
-      const validMap = map && Object.entries(map).length > 0 && Object.entries(map).length <= 62
-        && Object.entries(map).every(([key, glyph]) => /^[A-Za-z0-9]$/.test(key) && typeof glyph === 'string' && glyph.length > 0 && glyph.length <= 32);
-      const countGlyphs = value => typeof Intl.Segmenter !== 'undefined'
-        ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(value || ''))].length
-        : Array.from(String(value || '')).length;
-      const validAlphabet = countGlyphs(lower) === 26 && countGlyphs(upper) === 26;
-      if (!/^custom-[a-zA-Z0-9_-]{1,64}$/.test(id) || !name || (!validMap && !validAlphabet)) throw new Error('Paste a styled sample with readable Latin letters, or provide a complete 52-letter alphabet.');
-      return { id, name, lower, upper, ...(validMap ? { map:Object.fromEntries(Object.entries(map)) } : {}), sample:String(font?.sample || '').slice(0,500) };
-    });
-    if (new Set(cleanFonts.map(font => font.id)).size !== cleanFonts.length) return res.status(400).json({ok:false,error:'Duplicate custom font ID.'});
-    const validBuiltIn = /^[1-7]$/.test(fontId);
-    const validCustom = cleanFonts.some(font => font.id === fontId);
-    if (!validBuiltIn && !validCustom) return res.status(400).json({ ok: false, error: 'Choose a valid custom font.' });
-    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats, fonts: cleanFonts };
+    if (!/^[1-7]$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the seven built-in fonts.' });
+    }
+    const formats = Array.isArray(req.body?.formats)
+      ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
+      : [];
+    settings.fontManager = {
+      enabled: req.body?.enabled === true,
+      fontId,
+      formats
+    };
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const saved = persisted.fontManager;
-    if (!saved || saved.enabled !== settings.fontManager.enabled || String(saved.fontId) !== fontId || !Array.isArray(saved.formats) || !Array.isArray(saved.fonts) || saved.fonts.length !== cleanFonts.length) throw new Error('Font settings could not be verified on disk.');
+    if (!saved || saved.enabled !== settings.fontManager.enabled ||
+        String(saved.fontId) !== fontId || !Array.isArray(saved.formats) ||
+        JSON.stringify([...saved.formats].sort()) !== JSON.stringify([...formats].sort())) {
+      throw new Error('Font settings could not be verified on disk.');
+    }
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ ok: true, fontManager: saved });
   } catch (error) {
@@ -1177,6 +1163,57 @@ function makeProviderError(data,fallback){
  error.quotaResetAt=quotaResetFromGeminiError(data);
  error.isQuotaError=/quota|resource_exhausted|rate.?limit|exceeded your current quota/i.test(error.message);
  return error;
+}
+function markGeminiKeyFailure(key, error, statusCode = 0) {
+  const quotaFailure = statusCode === 429 || error?.isQuotaError === true;
+  const invalidCredential = statusCode === 401;
+  if (!quotaFailure && !invalidCredential) return;
+  key.status = quotaFailure ? 'quota-exceeded' : 'invalid';
+  key.healthMessage = quotaFailure ? 'Quota limit reached' : 'Invalid API credential';
+  key.quotaResetAt = error?.quotaResetAt || null;
+  key.checkedAt = new Date().toISOString();
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+}
+async function generateGeminiWithFailover(requestBody, operation = 'Gemini request') {
+  const allKeys = (settings.apiKeys || []).filter(key =>
+    String(key.provider).toLowerCase().includes('gemini') && key.secret
+  );
+  const keys = allKeys.filter(key => key.status === 'active');
+  if (!keys.length) {
+    const error = new Error('No ACTIVE Gemini API key is available. Check API Manager.');
+    error.allGeminiKeysExhausted = allKeys.length > 0 && allKeys.every(key => key.status === 'quota-exceeded');
+    throw error;
+  }
+  const failures = [];
+  let quotaFailures = 0;
+  for (const key of keys) {
+    try {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = makeProviderError(data, operation + ' failed (HTTP ' + response.status + ').');
+        markGeminiKeyFailure(key, error, response.status);
+        if (response.status === 429 || error.isQuotaError) quotaFailures++;
+        failures.push(key.label + ': ' + error.message);
+        continue;
+      }
+      if (!data.candidates?.length) {
+        failures.push(key.label + ': Gemini returned no candidate.');
+        continue;
+      }
+      return { data, key };
+    } catch (error) {
+      failures.push(key.label + ': ' + String(error.message || error));
+    }
+  }
+  const error = new Error('All active Gemini keys failed for ' + operation + ': ' + failures.join(' | '));
+  error.allGeminiKeysExhausted = quotaFailures === keys.length;
+  throw error;
 }
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
@@ -1419,6 +1456,11 @@ async function connectWhatsAppForPairing(phoneNumber) {
     if (state.creds.registered) {
       throw new Error('A WhatsApp session is already registered in this project. Disconnect or reset the existing linked session before requesting a new pairing code.');
     }
+    // A valid new-pairing attempt is the only action that clears the manual
+    // disconnect latch. Invalid requests or attempts against an existing
+    // session must never silently resume automatic reconnection.
+    manuallyDisconnected = false;
+    networkRecoveryPending = false;
     const sock = await socketOptions(state);
     waSocket = sock;
     attachSocketEvents(sock, saveCreds);
@@ -1572,7 +1614,6 @@ async function restoreWhatsAppSession() {
 }
 
 app.post('/api/whatsapp/pair', async (req, res) => {
-  manuallyDisconnected = false;
   const raw = String(req.body?.phone || '');
   const phone = raw.replace(/[^0-9]/g, '');
   if (phone.length < 8 || phone.length > 15) {
