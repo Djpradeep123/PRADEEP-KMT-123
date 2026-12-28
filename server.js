@@ -582,17 +582,34 @@ async function runContentPostingCycle() {
   contentPostingBusy = true;
   try {
     if (!item.caption) {
-      const geminiKey = settings.apiKeys.find(key => String(key.provider).toLowerCase().includes('gemini') && key.secret);
-      if (!geminiKey) throw new Error('API Manager में Gemini key नहीं मिली। Content posting रुकी हुई है।');
+      const geminiKeys = settings.apiKeys.filter(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+      if (!geminiKeys.length) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
       const prompt = `Extract ONLY the main Shayari, poem, quote, joke, or meaningful message intended as the post content. Ignore and completely exclude all surrounding or decorative material: account handles/usernames (including @names), channel/page/source names, IDs, serial numbers, phone/mobile numbers, links/URLs, QR codes, timestamps, dates, logos, brand names, signatures, promotional text, ads, credits, image borders, decorative symbols, and every existing watermark or footer (including stylized text, names, and contact details). If the image contains a poem or joke plus a separate watermark/footer, return only the poem or joke; never include the watermark/footer. Preserve the main content's original language, words, spelling, punctuation, line breaks, and emojis that belong to the content. Add a suitable, context-matched emoji after every two words throughout every line; do not repeat the same emoji mechanically. Do not translate, rewrite, correct, summarize, or invent words. If there is no clear main Shayari/quote/joke/message, return exactly [NO_TEXT]. Return only the clean main content, with no labels or explanation.`;
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
-      });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error?.message || 'Gemini OCR failed.');
+      let payload = null, lastGeminiError = null;
+      for (const geminiKey of geminiKeys) {
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey.secret), {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:imageBuffer.toString('base64')}}]}],generationConfig:{temperature:0}})
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          lastGeminiError = new Error(result.error?.message || 'Gemini OCR failed.');
+          if (response.status === 429 || /quota|resource_exhausted|rate.?limit/i.test(lastGeminiError.message)) {
+            console.warn('[Content] Gemini key quota/rate limit; trying next active key.');
+            continue;
+          }
+          throw lastGeminiError;
+        }
+        payload = result;
+        break;
+      }
+      if (!payload) {
+        const exhausted = new Error('सभी ' + geminiKeys.length + ' ACTIVE Gemini keys पर quota/rate limit आया। आखिरी त्रुटि: ' + String(lastGeminiError?.message||'Unknown error').slice(0,220));
+        exhausted.allGeminiKeysExhausted = true;
+        throw exhausted;
+      }
       const extracted = String(payload.candidates?.[0]?.content?.parts?.map(part=>part.text||'').join('').trim() || '');
       if (!extracted || extracted === '[NO_TEXT]') { item.status='no-text'; item.caption=''; writeContentLibrary(contentLibrary); return; }
       item.caption = applyAiEmojiCadence(extracted);
@@ -627,7 +644,7 @@ async function runContentPostingCycle() {
   } catch (error) {
     item.status = 'error';
     item.error = String(error.message || 'Content posting failed').slice(0, 300);
-    item.nextRetryAt = new Date(Date.now() + 30000).toISOString();
+    item.nextRetryAt = new Date(Date.now() + (error.allGeminiKeysExhausted ? 10 * 60 * 1000 : 30000)).toISOString();
     writeContentLibrary(contentLibrary);
     console.error('[Content] Posting failed; item retained for retry:', item.error);
   } finally { contentPostingBusy = false; }
