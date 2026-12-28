@@ -151,6 +151,7 @@ function formatImportantWords(text) {
   return String(text).replace(wordPattern, (word, offset) => starts.has(offset) ? "*" + word + "*" : word);
 }
 function applySelfChatFormat(text, mode) {
+  mode = String(mode || '').trim().toUpperCase();
   const value = String(text || '').replace(/\r\n?/g, '\n').trim();
   if (!value) return value;
   const lines = value.split('\n');
@@ -775,8 +776,11 @@ async function runMediaPostingCycle(){
  try{
   const item=mediaLibrary.find(x=>x.status!=='posted');if(!item)return;
   const file=path.join(MEDIA_DIR,path.basename(item.filename));if(!fs.existsSync(file))throw new Error('Media file missing; queue item retained.');
-  const buffer=await fs.promises.readFile(file),formatted=settings.watermark;
-  const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption:formatted}:{image:buffer,mimetype:item.mime,caption:formatted};
+  const buffer=await fs.promises.readFile(file);
+  const rawCaption=String(settings.watermark||'');
+  const selectedFormat=String(settings.postFormat||'').trim().toUpperCase();
+  const formattedCaption=selectedFormat?applySelfChatFormat(rawCaption,selectedFormat):rawCaption;
+  const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption:formattedCaption}:{image:buffer,mimetype:item.mime,caption:formattedCaption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
   if(done){mediaLibrary=mediaLibrary.filter(x=>x.id!==item.id);writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);await fs.promises.rm(file,{force:true});}
  }catch(e){console.error('[Media] Item retained for retry:',e.message);}
