@@ -171,7 +171,7 @@ $('#save-font-manager')?.addEventListener('click',async()=>{
   if(!selected){note.textContent='Pehle ek font select karein.';return;}
   const button=$('#save-font-manager');button.disabled=true;note.textContent='Saving…';
   try{
-    const payload={enabled:$('#font-manager-enabled').checked,fontId:String(selected.value),formats:$('.font-format-choice:checked').map(input=>input.value),fonts:savedCustomFonts};
+    const payload={enabled:$('#font-manager-enabled').checked,fontId:String(selected.value),formats:$$('.font-format-choice:checked').map(input=>input.value),fonts:savedCustomFonts};
     const response=await fetch('/api/font-manager',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok)throw new Error(result.error||('Save failed (HTTP '+response.status+')'));
