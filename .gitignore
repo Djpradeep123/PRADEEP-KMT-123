@@ -5,3 +5,7 @@ data/*.json
 !data/.gitkeep
 .DS_Store
 .session-backups/
+uploads/
+logs/
+*.log
+data/*.tmp
