@@ -589,7 +589,7 @@ $('#add-api').addEventListener('click', async () => {
     const r = await fetch('/api/keys', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,secret})});
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not save API key.');
     $('#api-secret').value = '';
-    $('#api-note').textContent = d.key.status==='active' ? 'API key verify हो गई और ACTIVE है।' : (d.key.status==='invalid' ? 'Key सेव है लेकिन verification असफल हुआ: '+d.key.healthMessage : 'Key सेव है, लेकिन इस provider की automatic verification उपलब्ध नहीं है।');
+    $('#api-note').textContent = d.key.status==='active' ? 'API key verify हो गई और ACTIVE है।' : (d.key.status==='invalid' ? 'Key सेव है, लेकिन verification में समस्या आई। नीचे status देखें।' : 'Key सेव है, लेकिन automatic verification उपलब्ध नहीं है।');
     await loadSettings(); await renderApiKeys(); showToast(d.key.status==='active'?'API key verified and active.':'API key saved; check its status.');
   } catch (error) { $('#api-note').textContent = error.message; }
 });
