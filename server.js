@@ -253,7 +253,7 @@ function applySelfChatFormat(text, mode) {
  // F uses single backticks; M uses triple backticks.
  if(mode==="F")return lines.map(line=>line.trim()? "`"+line.trim()+"`" : "").join("\n");
  if(mode==="Q")return lines.map(line=>line.trim()? "> "+formatImportantWords(line.trim()) : "").join("\n");
- if(mode==="N")return "~*-    ‷"+value.replace(/\s+/g," ").trim()+"‴    -*~";
+ if(mode==="N"){const content=value.replace(/\s+/g," ").trim();return "╭─ "+content+" ─╮";}
  if(mode==="H")return lines.map(line=>line.trim()? formatImportantWords(line.trim()) : "").join("\n");
  return value;
 }
