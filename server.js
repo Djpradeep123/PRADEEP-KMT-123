@@ -1120,7 +1120,8 @@ async function runManualPostingCycle(){
   if(!job){const photo=photoLibrary[0],text=manualTexts[0];job={id:crypto.randomUUID(),photoFilename:photo.filename,photoHash:photo.hash,textId:text.id,text:text.text,sentGroups:[],status:'queued'};manualQueue.push(job);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);}
   const file=path.join(LIBRARY_DIR,path.basename(job.photoFilename));
   if(!fs.existsSync(file))throw new Error('Manual photo is missing; queue item retained.');
-  const formatted=applyPostingStyle(job.text, settings.postFormat);
+  const emojiText = applyAiEmojiCadence(job.text);
+  const formatted=applyPostingStyle(emojiText, settings.postFormat);
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   const done=await sendQueueItemToGroups(job,{image:await fs.promises.readFile(file),caption},groups,'manual');
   if(done){
@@ -1185,7 +1186,8 @@ async function runFunPostingCycle(){
  try{
   const file=path.join(FUN_DIR,path.basename(funPhoto.filename));
   if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
-  const formatted=applyPostingStyle(item.text, settings.postFormat);
+  const emojiText = applyAiEmojiCadence(item.text);
+  const formatted=applyPostingStyle(emojiText, settings.postFormat);
   const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
