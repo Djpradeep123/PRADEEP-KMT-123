@@ -234,23 +234,23 @@ function applyPostingStyle(text, mode) {
     ? settings.fontManager
     : {};
 
-  // L is a separate, opt-in pipeline. Never let its saved font/formats
-  // overwrite the legacy Self Chat selection when L is switched OFF.
+  // L Font ON: apply the selected internal WhatsApp formatting first, then
+  // deterministically map only the first Latin letter of every word using
+  // the ONE selected font. This final pass also covers AI-generated replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
     if (/^[1-8]$/.test(fontId)) {
-      let styled = applyCustomFont(value, fontId);
+      let styled = value;
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
         const code = String(format ?? '').toUpperCase();
         if (FORMAT_LABELS[code]) styled = applySelfChatFormat(styled, code);
       }
-      return styled;
+      return applyCustomFont(styled, fontId);
     }
   }
 
-  // L OFF (or invalid L selection): always use the original Self Chat
-  // format command saved in settings.postFormat.
+  // L OFF (or invalid L selection): preserve the original legacy behavior.
   const legacyFormat = String(mode ?? settings.postFormat ?? '').trim().toUpperCase();
   return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
 }
