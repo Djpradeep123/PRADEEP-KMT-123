@@ -605,8 +605,40 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         reply = data.choices?.[0]?.message?.content?.trim() || '';
       }
       if (!reply) throw new Error('Provider returned an empty reply.');
+      if (managerLanguage === 'Hinglish' && /[\\u0900-\\u097F]/.test(reply)) {
+        addBotEvent('API RETRY', key.label + ' returned Devanagari for Hinglish; requesting Roman-script correction.');
+        const retryPrompt = prompt + '\\n\\nSTRICT SCRIPT CORRECTION: Your previous draft contained Devanagari. Rewrite the same reply entirely in natural Hinglish using Latin/Roman letters only. Absolutely no Devanagari characters. Keep Hindi words in Roman spelling and mix English naturally. Return only the corrected reply.';
+        if (provider.includes('gemini')) {
+          const retryParts = [{ text: retryPrompt }];
+          if (media?.data && media?.mimeType) retryParts.push({ inline_data: { mime_type: media.mimeType, data: media.data.toString('base64') } });
+          const retryResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: retryParts }], generationConfig: { temperature: 0.4, maxOutputTokens: 160 } }),
+            signal: AbortSignal.timeout(30000)
+          });
+          const retryData = await retryResponse.json().catch(() => ({}));
+          if (!retryResponse.ok) throw makeProviderError(retryData, 'Gemini Hinglish retry HTTP ' + retryResponse.status);
+          reply = retryData.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+        } else if (provider.includes('openai')) {
+          const retryContent = [{ type: 'text', text: retryPrompt }];
+          if (media?.data && media?.mimeType && /^image\\/(jpeg|png|webp|gif)$/.test(media.mimeType)) {
+            retryContent.push({ type: 'image_url', image_url: { url: 'data:' + media.mimeType + ';base64,' + media.data.toString('base64'), detail: 'low' } });
+          }
+          const retryResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
+            body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: retryContent }], temperature: 0.4, max_tokens: 160 }),
+            signal: AbortSignal.timeout(30000)
+          });
+          const retryData = await retryResponse.json().catch(() => ({}));
+          if (!retryResponse.ok) throw new Error(retryData.error?.message || 'OpenAI Hinglish retry HTTP ' + retryResponse.status);
+          reply = retryData.choices?.[0]?.message?.content?.trim() || '';
+        }
+        if (!reply || /[\\u0900-\\u097F]/.test(reply)) {
+          throw new Error('Provider still returned Devanagari; Hinglish reply was safely skipped.');
+        }
+      }
       addBotEvent('API OK', key.label + ' generated a reply.');
-      return stripReplyEmojis(reply.replace(/^```[\s\S]*?\n|```$/g, '').replace(/^\s+|\s+$/g, '')).slice(0, 700);
+      return stripReplyEmojis(reply.replace(/^\`\`\`[\\s\\S]*?\\n|\`\`\`$/g, '').replace(/^\\s+|\\s+$/g, '')).slice(0, 700);
     } catch (error) {
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
