@@ -119,7 +119,7 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
-    const fontId = /^[1-7]$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
+    const fontId = /^[1-8]$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
     $$('.font-format-choice').forEach(input => {
