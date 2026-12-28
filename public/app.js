@@ -334,18 +334,30 @@ function renderSavedGroups(){
 }
 async function restoreSavedGroups(){
  try{
-  const r=await fetch('/api/groups/saved',{cache:'no-store'});const d=await r.json();
-  window.cachedGroups=d.groups||[];availableGroups=window.cachedGroups;
-  window.savedGroupSettings={postingGroups:d.postingGroups||[],autoReplyGroups:d.autoReplyGroups||[]};renderSavedGroups();
-  const selected=[...window.savedGroupSettings.postingGroups,...window.savedGroupSettings.autoReplyGroups];
-  const missing=selected.some(id=>!window.cachedGroups.some(group=>group.id===id));
-  if(!window.cachedGroups.length||missing){
+  const r=await fetch('/api/groups/saved',{cache:'no-store'});if(!r.ok)throw new Error('Could not restore saved groups');
+  const d=await r.json();
+  window.cachedGroups=Array.isArray(d.groups)?d.groups:[];availableGroups=window.cachedGroups;
+  window.savedGroupSettings={postingGroups:Array.isArray(d.postingGroups)?d.postingGroups:[],autoReplyGroups:Array.isArray(d.autoReplyGroups)?d.autoReplyGroups:[]};
+  renderSavedGroups();
+  if(!window.cachedGroups.length){
    for(let attempt=0;attempt<8;attempt++){
-    try{const live=await fetch('/api/whatsapp/groups',{cache:'no-store'});if(!live.ok)throw new Error('WhatsApp not ready');const fresh=await live.json();window.cachedGroups=fresh.groups||[];availableGroups=window.cachedGroups;renderSavedGroups();$('#posting-groups-note').textContent=window.savedGroupSettings.postingGroups.length+' selected groups restored · '+(fresh.liveCount??availableGroups.length)+' groups synced.';$('#reply-groups-note').textContent=window.savedGroupSettings.autoReplyGroups.length+' selected groups restored · group list synced.';break;}
-    catch{await new Promise(resolve=>setTimeout(resolve,2000));}
+    try{
+     const live=await fetch('/api/whatsapp/groups',{cache:'no-store'});
+     if(!live.ok)throw new Error('WhatsApp not ready');
+     const fresh=await live.json();
+     window.cachedGroups=Array.isArray(fresh.groups)?fresh.groups:[];availableGroups=window.cachedGroups;
+     renderSavedGroups();
+     $('#posting-groups-note').textContent=window.savedGroupSettings.postingGroups.length+' selected · '+(fresh.liveCount??availableGroups.length)+' live groups loaded.';
+     $('#reply-groups-note').textContent=window.savedGroupSettings.autoReplyGroups.length+' selected · group list loaded.';
+     break;
+    }catch{await new Promise(resolve=>setTimeout(resolve,2000));}
    }
   }
- }catch{}
+ }catch(error){
+  const message=error.message||'Could not restore saved groups.';
+  if($('#posting-groups-note'))$('#posting-groups-note').textContent=message;
+  if($('#reply-groups-note'))$('#reply-groups-note').textContent=message;
+ }
 }
 async function loadGroupsFor(target, noteId) {
   $('#' + noteId).textContent = 'Checking WhatsApp for new groups…';
@@ -405,7 +417,7 @@ async function refreshSavedGroupCounts(){
     if($('#home-posting-groups'))$('#home-posting-groups').textContent=postingCount;
     if($('#home-reply-groups'))$('#home-reply-groups').textContent=replyCount;
     if($('#auto-reply-group-count'))$('#auto-reply-group-count').textContent=replyCount;
-    if($('#page-auto-reply-groups'))$('#page-auto-reply-groups').textContent=replyCount;
+    // Do not write the count into the page container; that replaces the entire group-management UI.
   }catch{}
 }
 async function persistPostingGap(gap) {
