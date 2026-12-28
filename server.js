@@ -185,11 +185,15 @@ function applyCustomFont(text, fontId) {
 function applyPostingStyle(text, mode) {
   const manager = settings.fontManager || {};
   let value = String(text || '');
-  if (manager.enabled && Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6) {
+  // L Font Manager is an independent override. When enabled, ONLY its own
+  // font and selected formats apply; legacy B/I/M/F/Q/H/N modes stay dormant.
+  if (manager.enabled === true && Number(manager.fontId) >= 1 && Number(manager.fontId) <= 6) {
     value = applyCustomFont(value, manager.fontId);
     const formats = Array.isArray(manager.formats) ? manager.formats : [];
     for (const format of formats) if (FORMAT_LABELS[format]) value = applySelfChatFormat(value, format);
+    return value;
   }
+  // With L disabled, preserve the previous global Self Chat format behavior.
   return mode ? applySelfChatFormat(value, mode) : value;
 }
 
