@@ -638,7 +638,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         }
       }
       addBotEvent('API OK', key.label + ' generated a reply.');
-      return stripReplyEmojis(reply.replace(/^\`\`\`[\\s\\S]*?\\n|\`\`\`$/g, '').replace(/^\\s+|\\s+$/g, '')).slice(0, 700);
+      return stripReplyEmojis(reply.replace(/^```[\s\S]*?\n|```$/g, '').replace(/^\s+|\s+$/g, '')).slice(0, 700);
     } catch (error) {
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
