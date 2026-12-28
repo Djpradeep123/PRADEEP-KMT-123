@@ -550,29 +550,36 @@ $('#disconnect-wa').addEventListener('click', async () => {
   $('#pair-message').textContent = 'Saved WhatsApp session cleared. You can request a fresh pairing code.';
   await refreshWhatsApp();
 });
-async function renderApiKeys() {
-  try {
-    const r = await fetch('/api/settings'); const d = await r.json();
-    const list = $('#api-key-list'); if (!list) return;
-    list.replaceChildren();
-    (d.apiKeys || []).forEach(key => {
-      const row = document.createElement('div'); row.className = 'api-key-row';
-      const info = document.createElement('span'); info.textContent = key.label + ' · ' + key.provider + ' · ' + ({active:'ACTIVE',invalid:'INVALID',unverified:'UNVERIFIED'}[key.status] || 'CHECKING') + (key.healthMessage ? ' · ' + key.healthMessage : '');
-      const check = document.createElement('button'); check.type='button'; check.className='text-button'; check.textContent='Check now';
-      check.addEventListener('click', async () => { check.disabled=true; check.textContent='Checking…'; try { const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}); const dd=await rr.json(); if(!rr.ok) throw new Error(dd.error||'Check failed'); await renderApiKeys(); } catch(error){showToast(error.message,'error');} });
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'danger-button'; remove.textContent = 'Remove';
-      remove.addEventListener('click', async () => {
-        if (!await showConfirm({title:'Remove API key?',message:'AI features using this provider will no longer be able to use this key.',confirmText:'Remove',danger:true})) return;
-        const rr = await fetch('/api/keys/' + encodeURIComponent(key.id), {method:'DELETE'});
-        const result = await rr.json(); if (!rr.ok) { showToast(result.error || 'Remove failed','error'); return; }
-        await loadSettings(); await renderApiKeys();
-      });
-      row.append(info, check, remove); list.append(row);
-    });
-    const keys=d.apiKeys||[]; const active=keys.filter(k=>k.status==='active').length; const problem=keys.filter(k=>k.status==='invalid').length;
-    $('#api-total').textContent=keys.length; $('#api-active').textContent=active; $('#api-problem').textContent=problem; $('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
-    if (!list.children.length) { const empty = document.createElement('p'); empty.className='small muted'; empty.textContent='No API keys added yet.'; list.append(empty); }
-  } catch {}
+function apiKeyStatus(key) {
+ const status=String(key.status||'').toLowerCase(), message=String(key.healthMessage||'').toLowerCase();
+ if(status==='active')return {label:'ACTIVE',hint:'Ready to use',tone:'active'};
+ if(status==='invalid'&&/quota|resource_exhausted|rate.?limit|exceeded your current quota/.test(message))return {label:'QUOTA LIMIT',hint:'Google quota limit reached · try another active key',tone:'warning'};
+ if(status==='invalid')return {label:'NEEDS CHECK',hint:'Verification failed · tap Check',tone:'danger'};
+ if(status==='unverified')return {label:'UNVERIFIED',hint:'Not verified yet',tone:'muted'};
+ return {label:'CHECKING',hint:'Status not confirmed',tone:'muted'};
+}
+async function renderApiKeys(){
+ try{
+  const r=await fetch('/api/settings',{cache:'no-store'}),d=await r.json(),list=$('#api-key-list');if(!list)return;list.replaceChildren();
+  const keys=Array.isArray(d.apiKeys)?d.apiKeys:[];
+  keys.forEach(key=>{
+   const status=apiKeyStatus(key),row=document.createElement('article');row.className='api-key-card';
+   const top=document.createElement('div');top.className='api-key-card-top';
+   const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
+   const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
+   const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
+   const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;
+   const actions=document.createElement('div');actions.className='api-key-actions';
+   const check=document.createElement('button');check.type='button';check.className='text-button';check.textContent='Check';
+   check.addEventListener('click',async()=>{check.disabled=true;check.textContent='Checking…';try{const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}),dd=await rr.json();if(!rr.ok)throw new Error(dd.error||'Check failed');await renderApiKeys();}catch{showToast('Key check नहीं हो पाया। बाद में फिर कोशिश करें।','error');check.disabled=false;check.textContent='Check';}});
+   const remove=document.createElement('button');remove.type='button';remove.className='danger-button';remove.textContent='Remove';
+   remove.addEventListener('click',async()=>{if(!await showConfirm({title:'Remove API key?',message:'इस key का इस्तेमाल AI फीचर्स नहीं कर पाएँगे।',confirmText:'Remove',danger:true}))return;const rr=await fetch('/api/keys/'+encodeURIComponent(key.id),{method:'DELETE'}),result=await rr.json();if(!rr.ok){showToast(result.error||'Remove failed','error');return;}await loadSettings();await renderApiKeys();});
+   actions.append(check,remove);row.append(top,provider,hint,actions);list.append(row);
+  });
+  const active=keys.filter(k=>k.status==='active').length,problem=keys.filter(k=>['invalid','quota-exceeded','needs-attention'].includes(String(k.status||'').toLowerCase())).length;
+  $('#api-total').textContent=keys.length;$('#api-active').textContent=active;$('#api-problem').textContent=problem;$('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
+  if(!list.children.length){const empty=document.createElement('p');empty.className='small muted';empty.textContent='अभी कोई API key नहीं जोड़ी गई है।';list.append(empty);}
+ }catch{}
 }
 $('#add-api').addEventListener('click', async () => {
   const provider = $('#api-provider').value;
