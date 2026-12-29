@@ -1081,8 +1081,7 @@ app.post('/api/library/manual', (req, res) => {
 });
 
 
-app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0,contentMode:['shayari','jokes','alternating','random'].includes(settings.funContentMode)?settings.funContentMode:'random'}));
-app.put('/api/fun/settings',(req,res)=>{const allowed=['shayari','jokes','alternating','random'];const mode=String(req.body?.contentMode||'');if(!allowed.includes(mode))return res.status(400).json({error:'Choose a valid Fun content mode.'});settings.funContentMode=mode;settings.funLastContentType=null;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.json({ok:true,contentMode:mode});});
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
 app.post('/api/fun/photo',(req,res)=>{
    funPhotoUpload.single('photo')(req,res,async error=>{
      if(error){if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});return res.status(400).json({error:error.message||'Photo upload failed.'});}
@@ -1115,12 +1114,11 @@ app.delete('/api/fun/photo',async(_req,res)=>{
 });
 app.post('/api/fun/texts',(req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
-  const type=['shayari','jokes'].includes(String(req.body?.type||''))?String(req.body.type):'mixed';
   const clean=incoming.map(x=>String(x||'').trim()).filter(Boolean).slice(0,5000);
-  const known=new Map(funTexts.map(x=>[String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim(),x]));
-  let added=0,duplicates=0,reclassified=0;
-  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;const existing=known.get(key);if(type!=='mixed'&&(!existing.type||existing.type==='mixed')){existing.type=type;reclassified++;}continue;}const item={id:crypto.randomUUID(),text,type,status:'pending',addedAt:new Date().toISOString()};known.set(key,item);funTexts.push(item);added++;}
-  writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,reclassified,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
+  const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim()));
+  let added=0,duplicates=0;
+  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,status:'pending',addedAt:new Date().toISOString()});added++;}
+  writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
 });
 app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
 
@@ -1427,7 +1425,10 @@ async function generateFbaContent() {
   const language = ['Hindi','Hinglish','English'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
   const languageRule = language === 'Hindi' ? 'Write only natural Hindi in Devanagari.' : language === 'Hinglish' ? 'Write natural Hinglish using Roman Hindi mixed with English. Do not use Devanagari.' : 'Write only natural English.';
   const recent = fbaRecent.slice(-30).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 500)).join('\n');
-  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. Randomly choose either a meaningful, fresh Shayari or a genuinely funny, clever joke. ' + languageRule + ' Keep it concise but complete and suitable for a general group. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\n' + (recent || 'None') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+  const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
+  const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
+  const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
+  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' Keep it concise but complete and suitable for a general group. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\\n' + (recent || 'None') + '\\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
   const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.95,maxOutputTokens:500}}, 'FBA Shayari / joke generation');
   const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
   if (!raw || raw.length < 12 || raw.length > 1800) throw new Error('FBA AI ने खाली या अमान्य Content दिया; इसे पोस्ट नहीं किया गया।');
@@ -1435,7 +1436,7 @@ async function generateFbaContent() {
   if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
   const key = normalizeFbaText(raw);
   if (fbaRecent.some(item => normalizeFbaText(item.text) === key)) throw new Error('FBA duplicate content detected; generation will retry.');
-  return raw;
+  return {text:raw,contentType};
 }
 async function runFbaPostingCycle() {
   if (fbaPostingBusy || !settings.modes.fba || !waStatus.connected || !waSocket) return;
@@ -1449,8 +1450,8 @@ async function runFbaPostingCycle() {
     let queue = readJsonArray(queueFile);
     let job = queue[0];
     if (!job) {
-      const raw = await generateFbaContent();
-      job = { id: crypto.randomUUID(), text: raw, sentGroups: [], createdAt: new Date().toISOString() };
+      const generated = await generateFbaContent();
+      job = { id: crypto.randomUUID(), text: generated.text, contentType: generated.contentType, sentGroups: [], createdAt: new Date().toISOString() };
       queue = [job];
       writeJsonArray(queueFile, queue);
     }
@@ -1476,7 +1477,9 @@ async function runFbaPostingCycle() {
     }
     const allSelectedAttempted = groups.every(id => job.sentGroups.includes(id));
     if (allSelectedAttempted) {
-      fbaRecent.push({ text: job.text, sentAt: new Date().toISOString(), sentGroups: [...job.sentGroups] });
+      fbaRecent.push({ text: job.text, contentType:job.contentType||null, sentAt: new Date().toISOString(), sentGroups: [...job.sentGroups] });
+      if(['shayari','joke'].includes(job.contentType))settings.fbaLastContentType=job.contentType==='shayari'?'shayari':'jokes';
+      writeSettings(settings);
       if (fbaRecent.length > 100) fbaRecent = fbaRecent.slice(-100);
       writeJsonArray(FBA_RECENT_FILE, fbaRecent);
       queue = queue.filter(item => item.id !== job.id);
@@ -1494,15 +1497,7 @@ async function runFbaPostingCycle() {
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- const mode=['shayari','jokes','alternating','random'].includes(settings.funContentMode)?settings.funContentMode:'random';
- const pending=funTexts.filter(x=>x.status!=='posted');
- const typed=pending.filter(x=>['shayari','jokes'].includes(x.type));
- let item=null;
- if(mode==='shayari'||mode==='jokes') item=typed.find(x=>x.type===mode)||null;
- else if(mode==='alternating'){const preferred=settings.funLastContentType==='shayari'?'jokes':'shayari';item=typed.find(x=>x.type===preferred)||typed[0]||pending.find(x=>!x.type||x.type==='mixed')||null;}
- else if(typed.length) item=typed[Math.floor(Math.random()*typed.length)];
- else item=pending.find(x=>!x.type||x.type==='mixed')||null;
- if(!item && pending.length && (mode==='shayari'||mode==='jokes')) return;
+ const item=funTexts.find(x=>x.status!=='posted');
  if(!item){
   if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
   funPhoto=null;writeFunPhoto(null);
@@ -1520,8 +1515,6 @@ async function runFunPostingCycle(){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
   if(done){
-   settings.funLastContentType=['shayari','jokes'].includes(item.type)?item.type:settings.funLastContentType;
-   writeSettings(settings);
    funTexts=funTexts.filter(entry=>entry.id!==item.id);
    writeJsonArray(FUN_TEXT_FILE,funTexts);
    addBotEvent('FUN CLEARED','A Fun post was delivered to every selected group and removed from storage.');
@@ -1637,13 +1630,17 @@ app.put('/api/fba-settings', (req, res) => {
   if (!Number.isInteger(gap) || gap < 1 || gap > 30) return res.status(400).json({ok:false,error:'FBA gap 1 से 30 सेकंड के बीच होना चाहिए।'});
   const liveIds = new Set((settings.groups || []).map(group => group.id));
   if (groups.some(id => !liveIds.has(id))) return res.status(400).json({ok:false,error:'Selected FBA groups में कोई group अब उपलब्ध नहीं है। पहले Load Groups करें।'});
+  const contentMode=String(req.body?.contentMode||settings.fbaContentMode||'random');
+  if(!['shayari','jokes','alternating','random'].includes(contentMode))return res.status(400).json({ok:false,error:'Choose a valid FBA content type.'});
   settings.fbaGapSeconds = gap;
   settings.fbaGroups = groups;
+  settings.fbaContentMode=contentMode;
+  settings.fbaLastContentType=null;
   settings.fbaGapUpdatedAt = new Date().toISOString();
   settings.updatedAt = settings.fbaGapUpdatedAt;
   writeSettings(settings);
   res.set('Cache-Control','no-store');
-  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups});
+  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups,contentMode:settings.fbaContentMode});
 });
 
 app.put('/api/auto-reply-settings', (req, res) => {
