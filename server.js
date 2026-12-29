@@ -392,7 +392,7 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
 // If a phrase has no category keyword, use a small set of conversational/context
 // cues rather than silently leaving that word group without an emoji.
 const EMOJI_FALLBACK_RULES = [
-  { pattern: /(?:\b(?:hi|hello|hey|namaste|welcome)\b|नमस्ते|हेलो|हाय|स्वागत)/iu, emojis: ['👋','🙋','🌞','🌼'] },
+  { pattern: /(?:\b(?:hello|hey|namaste|welcome)\b|नमस्ते|हेलो|हाय|स्वागत)/iu, emojis: ['👋','🙋','🌞','🌼'] },
   { pattern: /(?:\b(?:please|plz|help|madad)\b|मदद|कृपया|सहायता|बताओ|बताइए|समझाओ)/iu, emojis: ['🙏','👐','🛟','🧭'] },
   { pattern: /(?:\b(?:thanks|thank you|shukriya|dhanyawad|dhanyavaad|swagat|welcome)\b|धन्यवाद|आभार|शुक्रिया|स्वागत)/iu, emojis: ['🙏','🌷','🤗','💐'] },
   { pattern: /(?:\b(?:why|what|when|where|how|kya|kaise)\b|क्यों|क्या|कब|कहाँ|कैसे|कौन)/iu, emojis: ['❓','🤔','🔎','🧐'] },
