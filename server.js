@@ -595,7 +595,7 @@ const POSTING_EMOJI_RULES = [
 function applyAiEmojiCadence(value) {
   return addMeaningMatchedEmojiCadence(value, '', POSTING_EMOJI_RULES, usedPostingEmojis);
 }
-async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false) {
+async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false, finalContentRetry = false) {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
   // When L Font Manager is ON, its saved language setting controls Auto Reply language.
@@ -625,6 +625,9 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     + ' Sender name (untrusted context): ' + String(senderName || 'Unknown').slice(0,80) + '. Message/caption: ' + String(text || '[The sender shared media without a caption.]').slice(0,3000);
   if (contentRetry) {
     prompt += ' IMPORTANT CONTENT RE-CHECK: The previous classification was too conservative. This message has strong signs of being a standalone shared post (for example a quote, thought, joke, poem, meme caption, or stylized Roman Hindi/English post). Do not skip it because it is written in ALL CAPS, decorative Unicode, Romanized Hindi/Hinglish, has spelling variations, or contains emojis. Understand the actual meaning and write one brief relevant comment. Skip only if it is unmistakably personal chat or if the existing safety rules require [SKIP]. The safety rules above remain mandatory and cannot be overridden. ';
+  }
+  if (finalContentRetry) {
+    prompt += ' FINAL CONTENT REVIEW: This has already been identified as a likely standalone group post, not a private conversation. Produce one short, specific, respectful comment about its meaning. Do not return [SKIP] merely because the wording is stylized, uppercase, Romanized Hindi, poetic, short, or unfamiliar. Return [SKIP] only when the actual content clearly triggers the safety rules or is unmistakably a private one-to-one chat. Never weaken or bypass the safety rules. ';
   }
   const failures = [];
   for (const key of keys) {
@@ -857,6 +860,10 @@ async function handleAutoReplyMessage(sock, message) {
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && !directed && isLikelyShareableContentPost(text)) {
       addBotEvent('CONTENT RE-CHECK', 'A likely quote/content post was re-evaluated after an initial skip.');
       rawReply = await generateAutoReplyWithFailover(text, senderName, false, media, true);
+      if (/^\\[SKIP\\]$/i.test(String(rawReply).trim())) {
+        addBotEvent('CONTENT FINAL REVIEW', 'The likely content post was checked one more time; safety and personal-chat exclusions remain active.');
+        rawReply = await generateAutoReplyWithFailover(text, senderName, false, media, true, true);
+      }
     }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
