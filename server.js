@@ -359,11 +359,11 @@ const AUTO_REPLY_EMOJI_RULES = [
   { pattern: /(?:\b(?:bank|money|cash|rupee|rupees|account|balance|payment|salary|withdraw|deposit|loan|wallet|finance)\b|बैंक|पैसा|रुपये|रुपया|खाता|खाते|बैलेंस|तनख्वाह|वेतन|जमा|निकाल|रकम|उधार|लेनदेन)/iu, emojis: ['🏦','💰','💵','🪙','💳','🧾','💸'] },
   { pattern: /(?:\b(?:cheque|check|signature|sign|pen|paper|ink|stamp|document|form|file)\b|चेक|हस्ताक्षर|दस्तखत|दस्खत|पेन|कलम|कागज|काग़ज़|स्याही|मुहर|दस्तावेज|फॉर्म|फाइल)/iu, emojis: ['🖊️','📝','📄','📃','✍️','🖋️','📑'] },
   { pattern: /(?:\b(?:manager|office|boss|staff|employee|meeting|work|job|business)\b|मैनेजर|प्रबंधक|ऑफिस|दफ्तर|मालिक|कर्मचारी|बैठक|काम|नौकरी|व्यापार)/iu, emojis: ['💼','🗂️','📊','🧑‍💼','📌','🗓️'] },
-  { pattern: /(?:\b(?:joke|funny|laugh|comedy|punchline|prank)\b|जोक|मजाक|मज़ाक|हँसी|हंसी|हास्य|चुटकुला|चुटकुले|ठहाका)/iu, emojis: ['😂','🤣','😆','🤭','😹','🎭','😜'] },
+  { pattern: /(?:\b(?:joke|funny|laugh|comedy|punchline|prank)\b|जोक|मजाक|मज़ाक|मजेदार|मज़ेदार|हँसी|हंसी|हास्य|चुटकुला|चुटकुले|ठहाका|खुशखबरी|ढोल|नगाड़े|धुलाई|नहाने)/iu, emojis: ['😂','🤣','😆','🤭','😹','🎭','😜'] },
   { pattern: /(?:\b(?:love|heart|miss|romance|relationship|beloved|feeling|feelings)\b|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्त|अपनापन|एहसास|महसूस|गहराई|चाहत|ममता)/iu, emojis: ['💗','💞','💕','💘','💝','🩷','🫶','💓','🌹'] },
   { pattern: /(?:\b(?:sad|pain|hurt|lonely|alone|tears|cry|separation)\b|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख)/iu, emojis: ['🥀','🌧️','🕯️','🪽','🌙','🌫️'] },
   { pattern: /(?:\b(?:happy|smile|joy|happiness)\b|खुशी|मुस्कान|मुस्कुराने|मुस्कुराना|मुस्कराहट|हँसने|हंसने|प्रसन्न|आनंद|हर्ष)/iu, emojis: ['😊','😄','🌞','🌼','✨'] },
-  { pattern: /(?:\b(?:celebration|congrat|success|winner|birthday|win)\b|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|जश्न|कामयाबी)/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅'] },
+  { pattern: /(?:\b(?:celebration|congrat|success|winner|birthday|win)\b|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|जश्न|कामयाबी|खुशखबरी|ढोल|नगाड़े)/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅'] },
   { pattern: /(?:\b(?:nature|flower|garden|tree|green|rose)\b|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते|गुलाब|खुशबू|वसंत)/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🌺'] },
   { pattern: /(?:\b(?:music|song|sing|dance)\b|गाना|संगीत|नाच|धुन|गीत|आवाज|आवाज़)/iu, emojis: ['🎼','🎹','🎸','🎤','🎧','💃'] },
   { pattern: /(?:\b(?:study|book|learn|exam|school)\b|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख|शिक्षा)/iu, emojis: ['📚','📝','📖','🧠','✏️'] },
@@ -388,9 +388,10 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
   if (!words.length) return clean;
   const selected = new Set();
   const insertions = [];
-  for (let i = 0; i < words.length; i += 2) {
+  // Keep Auto Reply emoji density to 20–25%: one matched emoji per four words.
+  for (let i = 0; i < words.length; i += 4) {
     const first = words[i];
-    const last = words[i + 1] || first;
+    const last = words[Math.min(i + 3, words.length - 1)] || first;
     const endAt = last.index + last[0].length;
     const phrase = clean.slice(first.index, endAt);
     const nearby = clean.slice(Math.max(0, first.index - 18), Math.min(clean.length, endAt + 18));
@@ -433,9 +434,10 @@ function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis)
   if (!matches.length) return clean;
   const selected = new Set();
   const insertions = [];
-  for (let i = 0; i < matches.length; i += 2) {
+  // 20–25% emoji density: one relevant emoji per four meaningful words.
+  for (let i = 0; i < matches.length; i += 4) {
     const first = matches[i];
-    const second = matches[i + 1] || first;
+    const second = matches[Math.min(i + 3, matches.length - 1)] || first;
     const endAt = second.index + second[0].length;
     const chunk = clean.slice(first.index, endAt);
     const nearby = clean.slice(Math.max(0, first.index - 36), Math.min(clean.length, endAt + 36));
@@ -1420,10 +1422,10 @@ async function generateFbaContent() {
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
-  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' Keep it concise but complete and suitable for a general group. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\\n' + (recent || 'None') + '\\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
-  const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.95,maxOutputTokens:500}}, 'FBA Shayari / joke generation');
+  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\\n' + (recent || 'None') + '\\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+  const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.9,maxOutputTokens:280}}, 'FBA Shayari / joke generation');
   const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
-  if (!raw || raw.length < 12 || raw.length > 1800) throw new Error('FBA AI ने खाली या अमान्य Content दिया; इसे पोस्ट नहीं किया गया।');
+  if (!raw || raw.length < 12 || raw.length > 500 || raw.split(/\\r?\\n/).filter(line => line.trim()).length > 4) throw new Error('FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
   if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
   if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
   const key = normalizeFbaText(raw);
