@@ -290,7 +290,7 @@ $$('[data-mode]').forEach((input) => input.addEventListener('change', async () =
 }));
 
 $('#save-watermark').addEventListener('click', async () => {
-  const text = $('#watermark-text').value.trim();
+  const text = $('#watermark-text').value;
   const response = await fetch('/api/watermark', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
   const result = await response.json();
   $('#watermark-note').textContent = 'Watermark setting saved.';
