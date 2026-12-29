@@ -114,7 +114,7 @@ const photoUpload = multer({
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, fba: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
+  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100, funContentMode: 'random', funLastContentType: null,
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
@@ -1081,7 +1081,8 @@ app.post('/api/library/manual', (req, res) => {
 });
 
 
-app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0}));
+app.get('/api/fun',(_req,res)=>res.json({photo:funPhoto?{name:funPhoto.name}:null,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length,posted:0,postingGroups:Array.isArray(settings.postingGroups)?settings.postingGroups.length:0,contentMode:['shayari','jokes','alternating','random'].includes(settings.funContentMode)?settings.funContentMode:'random'}));
+app.put('/api/fun/settings',(req,res)=>{const allowed=['shayari','jokes','alternating','random'];const mode=String(req.body?.contentMode||'');if(!allowed.includes(mode))return res.status(400).json({error:'Choose a valid Fun content mode.'});settings.funContentMode=mode;settings.funLastContentType=null;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.json({ok:true,contentMode:mode});});
 app.post('/api/fun/photo',(req,res)=>{
    funPhotoUpload.single('photo')(req,res,async error=>{
      if(error){if(req.file?.path)await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});return res.status(400).json({error:error.message||'Photo upload failed.'});}
@@ -1114,10 +1115,11 @@ app.delete('/api/fun/photo',async(_req,res)=>{
 });
 app.post('/api/fun/texts',(req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
+  const type=['shayari','jokes'].includes(String(req.body?.type||''))?String(req.body.type):'mixed';
   const clean=incoming.map(x=>String(x||'').trim()).filter(Boolean).slice(0,5000);
   const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim()));
   let added=0,duplicates=0;
-  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,status:'pending',addedAt:new Date().toISOString()});added++;}
+  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,type,status:'pending',addedAt:new Date().toISOString()});added++;}
   writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
 });
 app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
@@ -1492,7 +1494,15 @@ async function runFbaPostingCycle() {
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
- const item=funTexts.find(x=>x.status!=='posted');
+ const mode=['shayari','jokes','alternating','random'].includes(settings.funContentMode)?settings.funContentMode:'random';
+ const pending=funTexts.filter(x=>x.status!=='posted');
+ const typed=pending.filter(x=>['shayari','jokes'].includes(x.type));
+ let item=null;
+ if(mode==='shayari'||mode==='jokes') item=typed.find(x=>x.type===mode)||null;
+ else if(mode==='alternating'){const preferred=settings.funLastContentType==='shayari'?'jokes':'shayari';item=typed.find(x=>x.type===preferred)||typed[0]||pending.find(x=>!x.type||x.type==='mixed')||null;}
+ else if(typed.length) item=typed[Math.floor(Math.random()*typed.length)];
+ else item=pending.find(x=>!x.type||x.type==='mixed')||null;
+ if(!item && pending.length && (mode==='shayari'||mode==='jokes')) return;
  if(!item){
   if(funPhoto?.filename)await fs.promises.rm(path.join(FUN_DIR,path.basename(funPhoto.filename)),{force:true}).catch(()=>{});
   funPhoto=null;writeFunPhoto(null);
@@ -1510,6 +1520,8 @@ async function runFunPostingCycle(){
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
   if(done){
+   settings.funLastContentType=['shayari','jokes'].includes(item.type)?item.type:settings.funLastContentType;
+   writeSettings(settings);
    funTexts=funTexts.filter(entry=>entry.id!==item.id);
    writeJsonArray(FUN_TEXT_FILE,funTexts);
    addBotEvent('FUN CLEARED','A Fun post was delivered to every selected group and removed from storage.');
