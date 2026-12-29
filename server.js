@@ -366,7 +366,7 @@ function stripReplyEmojis(value) {
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
   const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
-  const words = [...clean.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  const words = [...clean.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu)];
   if (!words.length) return clean;
 
   const selected = new Set();
