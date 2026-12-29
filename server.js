@@ -280,6 +280,15 @@ function applyCustomFont(text, fontId) {
   }).join('');
 }
 
+function composePostingCaption(content, watermark) {
+  const body = String(content ?? '').trim();
+  // Watermark is user-authored data: never send it through AI, emoji, font,
+  // markdown, or caption-formatting transforms. Preserve its exact characters.
+  const mark = String(watermark ?? '');
+  if (body && mark) return body + '\n\n' + mark;
+  return body || mark;
+}
+
 function applyPostingStyle(text, mode) {
   const value = String(text ?? '');
   // Posting/content modes always use the normal Self Chat formatting.
@@ -1226,7 +1235,7 @@ async function runContentPostingCycle() {
     const selectedFormat = String(settings.postFormat || '').toUpperCase();
     const emojiCaption = applyAiEmojiCadence(item.caption);
     const formattedCaption = applyPostingStyle(emojiCaption, selectedFormat);
-    const caption = [formattedCaption, settings.watermark].filter(Boolean).join('\n\n');
+    const caption = composePostingCaption(formattedCaption, settings.watermark);
     for (const groupId of groups) {
       if (item.sentGroups.includes(groupId)) continue;
       if (!settings.modes.content || !waStatus.connected || !waSocket) break;
@@ -1331,7 +1340,7 @@ async function runManualPostingCycle(){
   if(!fs.existsSync(file))throw new Error('Manual photo is missing; queue item retained.');
   const emojiText = applyAiEmojiCadence(job.text);
   const formatted=applyPostingStyle(emojiText, settings.postFormat);
-  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
+  const caption=composePostingCaption(formatted, settings.watermark);
   const done=await sendQueueItemToGroups(job,{image:await fs.promises.readFile(file),caption},groups,'manual');
   if(done){
     manualQueue=manualQueue.filter(x=>x.id!==job.id);writeJsonArray(MANUAL_QUEUE_FILE,manualQueue);
@@ -1380,7 +1389,7 @@ async function runAiPostingCycle(){
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
   const formatted=applyPostingStyle(job.caption, settings.postFormat);
-  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
+  const caption=composePostingCaption(formatted, settings.watermark);
   const done=await sendQueueItemToGroups(job,{image:buffer,caption},groups,'ai');
   if(done){aiQueue=aiQueue.filter(x=>x.id!==job.id);writeJsonArray(AI_QUEUE_FILE,aiQueue);photoLibrary=photoLibrary.filter(x=>x.hash!==photo.hash);writePhotoLibrary(photoLibrary);await fs.promises.rm(file,{force:true});}
    if(done){const gap=Math.max(0,Math.min(20,Number(settings.postingGapSeconds)||0));if(gap)await sleep(gap*1000);}
@@ -1409,7 +1418,7 @@ async function runFunPostingCycle(){
   if(!fs.existsSync(file))throw new Error('Fun photo is missing; upload it again.');
   const emojiText = applyAiEmojiCadence(item.text);
   const formatted=applyPostingStyle(emojiText, settings.postFormat);
-  const caption=[formatted,settings.watermark].filter(Boolean).join('\n\n');
+  const caption=composePostingCaption(formatted, settings.watermark);
   item.sentGroups=Array.isArray(item.sentGroups)?item.sentGroups:[];
   const done=await sendQueueItemToGroups(item,{image:await fs.promises.readFile(file),mimetype:funPhoto.mime||'image/jpeg',caption},groups,'fun');
   if(done){
