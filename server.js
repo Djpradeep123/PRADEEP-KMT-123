@@ -112,9 +112,9 @@ const photoUpload = multer({
 });
 
 const defaults = {
-  modes: { manual: false, ai: false, content: false, media: false, fun: false, autoReply: false },
+  modes: { manual: false, ai: false, content: false, media: false, fun: false, fba: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
+  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100,
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
@@ -175,6 +175,8 @@ if (Array.isArray(settings.apiKeys)) {
 }
 settings.modeStopReasons = settings.modeStopReasons || {};
 settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
+settings.fbaGroups = Array.isArray(settings.fbaGroups) ? settings.fbaGroups : [];
+settings.fbaGapSeconds = Number.isInteger(Number(settings.fbaGapSeconds)) && Number(settings.fbaGapSeconds) >= 1 && Number(settings.fbaGapSeconds) <= 30 ? Number(settings.fbaGapSeconds) : 10;
 let requestedPairingPhone = null;
 function bindGroupsToWhatsAppAccount(rawJid, explicitlyPairedPhone = null) {
   const phone = String(explicitlyPairedPhone || rawJid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
@@ -187,8 +189,9 @@ function bindGroupsToWhatsAppAccount(rawJid, explicitlyPairedPhone = null) {
     settings.groups = [];
     settings.postingGroups = [];
     settings.autoReplyGroups = [];
-    settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, autoReply:false};
-    settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'New WhatsApp number linked. Select groups for this number.', ai:'New WhatsApp number linked. Select groups for this number.', content:'New WhatsApp number linked. Select groups for this number.', media:'New WhatsApp number linked. Select groups for this number.', fun:'New WhatsApp number linked. Select groups for this number.', autoReply:'New WhatsApp number linked. Select groups for this number.'};
+    settings.fbaGroups = [];
+    settings.modes = {...settings.modes, manual:false, ai:false, content:false, media:false, fun:false, fba:false, autoReply:false};
+    settings.modeStopReasons = {...(settings.modeStopReasons||{}), manual:'New WhatsApp number linked. Select groups for this number.', ai:'New WhatsApp number linked. Select groups for this number.', content:'New WhatsApp number linked. Select groups for this number.', media:'New WhatsApp number linked. Select groups for this number.', fun:'New WhatsApp number linked. Select groups for this number.', fba:'New WhatsApp number linked. Select groups for this number.', autoReply:'New WhatsApp number linked. Select groups for this number.'};
     console.log('[WhatsApp] Explicitly paired a different number; cleared old account group selections once.');
   }
   if (!previous || confirmedNewAccount) {
@@ -1409,6 +1412,66 @@ async function runAiPostingCycle(){
  }
  finally{aiPostingBusy=false;sharedPhotoLibraryBusy=false;}
 }
+
+let fbaPostingBusy = false;
+const FBA_RECENT_FILE = path.join(DATA_DIR, 'fba-recent.json');
+let fbaRecent = readJsonArray(FBA_RECENT_FILE);
+function normalizeFbaText(value) {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
+}
+async function generateFbaContent() {
+  const activeGemini = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+  if (!activeGemini) { const error = new Error('FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।'); error.missingGeminiKey = true; throw error; }
+  const language = ['Hindi','Hinglish','English'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
+  const languageRule = language === 'Hindi' ? 'Write only natural Hindi in Devanagari.' : language === 'Hinglish' ? 'Write natural Hinglish using Roman Hindi mixed with English. Do not use Devanagari.' : 'Write only natural English.';
+  const recent = fbaRecent.slice(-30).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 500)).join('\n');
+  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. Randomly choose either a meaningful, fresh Shayari or a genuinely funny, clever joke. ' + languageRule + ' Keep it concise but complete and suitable for a general group. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\n' + (recent || 'None') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+  const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.95,maxOutputTokens:500}}, 'FBA Shayari / joke generation');
+  const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
+  if (!raw || raw.length < 12 || raw.length > 1800) throw new Error('FBA AI ने खाली या अमान्य Content दिया; इसे पोस्ट नहीं किया गया।');
+  if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
+  if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
+  const key = normalizeFbaText(raw);
+  if (fbaRecent.some(item => normalizeFbaText(item.text) === key)) throw new Error('FBA duplicate content detected; generation will retry.');
+  return raw;
+}
+async function runFbaPostingCycle() {
+  if (fbaPostingBusy || !settings.modes.fba || !waStatus.connected || !waSocket) return;
+  const groups = Array.isArray(settings.fbaGroups) ? settings.fbaGroups.filter(id => typeof id === 'string' && id.endsWith('@g.us')) : [];
+  if (!groups.length) return;
+  fbaPostingBusy = true;
+  try {
+    const raw = await generateFbaContent();
+    const styled = applyPostingStyle(applyAiEmojiCadence(raw), settings.postFormat);
+    const messageText = composePostingCaption(styled, settings.watermark);
+    const completed = [];
+    for (const groupId of groups) {
+      if (!settings.modes.fba || !waStatus.connected || !waSocket) break;
+      try {
+        const sent = await sendWhatsAppMessage(waSocket, groupId, { text: messageText });
+        if (!sent?.key?.id) throw new Error('WhatsApp did not confirm the send to ' + groupId);
+        completed.push(groupId);
+        waHealth.sendSuccess++;
+        waHealth.lastActivity = new Date().toISOString();
+      } catch (error) {
+        waHealth.sendErrors++;
+        console.error('[FBA] Send failed for selected group:', error.message);
+      }
+    }
+    if (completed.length) {
+      fbaRecent.push({ text: raw, sentAt: new Date().toISOString(), sentGroups: completed });
+      if (fbaRecent.length > 100) fbaRecent = fbaRecent.slice(-100);
+      writeJsonArray(FBA_RECENT_FILE, fbaRecent);
+      addBotEvent('FBA POSTED', 'AI text delivered to ' + completed.length + ' selected group(s).');
+    }
+    if (completed.length !== groups.length) console.warn('[FBA] Partial cycle: ' + completed.length + '/' + groups.length + ' groups received the post.');
+    if (settings.modes.fba) await sleep(Math.max(1, Math.min(30, Number(settings.fbaGapSeconds) || 10)) * 1000);
+  } catch (error) {
+    console.error('[FBA] Cycle failed; no empty/invalid post was sent:', error.message);
+    if (error.missingGeminiKey || error.allGeminiKeysExhausted) stopPostingMode('fba', 'Gemini API key उपलब्ध नहीं है या quota समाप्त है। API Manager ठीक करके FBA फिर चालू करें।');
+  } finally { fbaPostingBusy = false; }
+}
+
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
@@ -1478,8 +1541,9 @@ app.get('/api/groups/saved',(_req,res)=>{
   const groups=Array.isArray(settings.groups)?settings.groups:[];
   const postingGroups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
   const autoReplyGroups=Array.isArray(settings.autoReplyGroups)?settings.autoReplyGroups:[];
+   const fbaGroups=Array.isArray(settings.fbaGroups)?settings.fbaGroups:[];
   res.set('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.json({groups,postingGroups,autoReplyGroups,postingGroupCount:postingGroups.length,autoReplyGroupCount:autoReplyGroups.length});
+  res.json({groups,postingGroups,autoReplyGroups,fbaGroups,postingGroupCount:postingGroups.length,autoReplyGroupCount:autoReplyGroups.length,fbaGroupCount:fbaGroups.length});
 });
 
 app.get('/api/whatsapp/groups', async (_req, res) => {
@@ -1491,6 +1555,7 @@ app.get('/api/whatsapp/groups', async (_req, res) => {
     settings.groups = list;
     settings.postingGroups = (settings.postingGroups||[]).filter(id=>liveIds.has(id));
     settings.autoReplyGroups = (settings.autoReplyGroups||[]).filter(id=>liveIds.has(id));
+    settings.fbaGroups = (settings.fbaGroups||[]).filter(id=>liveIds.has(id));
     settings.updatedAt=new Date().toISOString();writeSettings(settings);
     res.json({groups:settings.groups,liveCount:list.length,cachedCount:settings.groups.length});
   } catch (error) {
@@ -1535,6 +1600,21 @@ app.put('/api/group-settings', (req, res) => {
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
   res.json({ ok: true, postingGroups, autoReplyGroups, postingGapSeconds: settings.postingGapSeconds });
+});
+
+app.put('/api/fba-settings', (req, res) => {
+  const gap = Number(req.body?.gapSeconds);
+  const groups = Array.isArray(req.body?.groups) ? [...new Set(req.body.groups.filter(id => typeof id === 'string' && id.endsWith('@g.us')))].slice(0, 500) : [];
+  if (!Number.isInteger(gap) || gap < 1 || gap > 30) return res.status(400).json({ok:false,error:'FBA gap 1 से 30 सेकंड के बीच होना चाहिए।'});
+  const liveIds = new Set((settings.groups || []).map(group => group.id));
+  if (groups.some(id => !liveIds.has(id))) return res.status(400).json({ok:false,error:'Selected FBA groups में कोई group अब उपलब्ध नहीं है। पहले Load Groups करें।'});
+  settings.fbaGapSeconds = gap;
+  settings.fbaGroups = groups;
+  settings.fbaGapUpdatedAt = new Date().toISOString();
+  settings.updatedAt = settings.fbaGapUpdatedAt;
+  writeSettings(settings);
+  res.set('Cache-Control','no-store');
+  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups});
 });
 
 app.put('/api/auto-reply-settings', (req, res) => {
@@ -1787,8 +1867,13 @@ function validatePostingMode(mode) {
   } else if (!String(settings.watermark || '').trim()) {
     return 'Global Watermark खाली है। पहले Watermark सेव करें।';
   }
+  if (mode === 'fba') {
+    if (!settings.fbaGroups.length) return 'पहले FBA Groups में कम से कम एक Group चुनकर Save करें।';
+    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।';
+    return null;
+  }
   if (mode === 'content') {
-    if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
+    if (!contentLibrary.length return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
     if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
     if (!contentLibrary.some(item => ['pending','ready','sending','error','no-text'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
     return null;
@@ -1799,7 +1884,7 @@ function validatePostingMode(mode) {
   return null;
 }
 app.patch('/api/modes/:mode', (req, res) => {
-  const allowed = ['manual', 'ai', 'content', 'media', 'fun', 'autoReply'];
+  const allowed = ['manual', 'ai', 'content', 'media', 'fun', 'fba', 'autoReply'];
   const { mode } = req.params;
   if (!allowed.includes(mode) || typeof req.body.enabled !== 'boolean') {
     return res.status(400).json({ error: 'Invalid mode or enabled value.' });
@@ -1811,7 +1896,7 @@ app.patch('/api/modes/:mode', (req, res) => {
     if(!Array.isArray(settings.postingGroups)||!settings.postingGroups.length)return res.status(409).json({ok:false,error:'पहले Posting Groups में कम से कम एक ग्रुप चुनकर सेव करें।'});
     if(!String(settings.watermark||'').trim())return res.status(409).json({ok:false,error:'Global Watermark खाली है। पहले Watermark सेव करें।'});
   }
-  if (req.body.enabled && ['manual','ai','content','media'].includes(mode)) {
+  if (req.body.enabled && ['manual','ai','content','media','fba'].includes(mode)) {
     const reason = validatePostingMode(mode);
     if (reason) return res.status(409).json({ ok:false, mode, enabled:false, error:reason });
   }
@@ -2210,4 +2295,5 @@ app.listen(PORT, '127.0.0.1', () => {
   setInterval(runAiPostingCycle, 3000);
   setInterval(runMediaPostingCycle, 3000);
   setInterval(runFunPostingCycle, 3000);
+  setInterval(runFbaPostingCycle, 3000);
 });
