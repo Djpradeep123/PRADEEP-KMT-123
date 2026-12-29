@@ -382,10 +382,9 @@ function stripReplyEmojis(value) {
     .trim();
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
-  // Keep Gemini wording, but normalize emoji placement deterministically from the
-  // actual reply phrases. Never add neutral/decorative emojis when no word matches.
-  const clean = stripReplyEmojis(reply).replace(/\\s+/g, ' ').trim();
-  const words = [...clean.matchAll(/[\\p{L}\\p{M}\\p{N}]+/gu)];
+  // Preserve Gemini's reply wording, then place only semantically matched emojis.
+  const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
+  const words = [...clean.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
   if (!words.length) return clean;
   const selected = new Set();
   const insertions = [];
@@ -394,12 +393,12 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
     const last = words[i + 1] || first;
     const endAt = last.index + last[0].length;
     const phrase = clean.slice(first.index, endAt);
-    const nearby = clean.slice(Math.max(0, first.index - 12), Math.min(clean.length, endAt + 12));
-    const match = AUTO_REPLY_EMOJI_RULES.find(rule => rule.pattern.test(phrase))
-      || AUTO_REPLY_EMOJI_RULES.find(rule => rule.pattern.test(nearby));
-    if (!match) continue;
-    let choices = match.emojis.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.slice(-20).includes(emoji));
-    if (!choices.length) choices = match.emojis.filter(emoji => !selected.has(emoji));
+    const nearby = clean.slice(Math.max(0, first.index - 18), Math.min(clean.length, endAt + 18));
+    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(phrase))
+      || AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(nearby));
+    if (!rule) continue;
+    let choices = rule.emojis.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.slice(-20).includes(emoji));
+    if (!choices.length) choices = rule.emojis.filter(emoji => !selected.has(emoji));
     if (!choices.length) continue;
     const emoji = choices[Math.floor(Math.random() * choices.length)];
     selected.add(emoji);
@@ -412,10 +411,7 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
   for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
   return result;
 }
-  let result = clean;
-  for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
-  return result;
-}
+
 // Apply one distinct, context-matched emoji after each one/two-word group.
 // If a phrase has no category keyword, use a small set of conversational/context
 // cues rather than silently leaving that word group without an emoji.
