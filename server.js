@@ -694,7 +694,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
 // Wrap outgoing WhatsApp text/captions using visual width, not raw character
 // count. Hindi graphemes and emoji occupy more screen space than plain ASCII;
 // WhatsApp formatting markers are not visible and therefore add no width.
-function wrapWhatsAppText(value, maxLineWidth = 30) {
+function wrapWhatsAppText(value, maxLineWidth = 24) {
   const input = String(value ?? '').replace(/\r\n?/g, '\n');
   if (!input) return input;
   const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
@@ -709,7 +709,7 @@ function wrapWhatsAppText(value, maxLineWidth = 30) {
     if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(unit)) return width + 2;
     if (/^\s+$/u.test(unit)) return width + 0.45;
     if (/[।॥,.;:!?'"(){}\-–—]/u.test(unit)) return width + 0.55;
-    if (/\p{Script=Devanagari}/u.test(unit)) return width + 1.15;
+    if (/\p{Script=Devanagari}/u.test(unit)) return width + 1;
     return width + 1;
   }, 0);
 
