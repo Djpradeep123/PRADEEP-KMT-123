@@ -544,17 +544,30 @@ function getIncomingMessageText(message) {
   if (body.videoMessage) return '[VIDEO_POST_WITHOUT_CAPTION]';
   return '';
 }
+function isClearlyPersonalChatMessage(text) {
+  const value = String(text || '').toLowerCase()
+    .replace(/[\u200b-\u200d\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!value) return false;
+  const shortChat = /^(?:hi+|hello+|hey+|hii+|good morning|good night|gm|gn|ok+|okay|hmm+|hm+|thanks|thank you|thx|dhanyawad|dhanwad|shukriya|welcome|bye|tc|take care|👍+|🙏+)[.!? ]*$/iu;
+  const personalQuestion = /^(?:where are you|kaha ho|कहाँ हो|कैसे हो|kaise ho|what are you doing|kya kar rahe ho|call me|mujhe call karo|reply do|sun rahe ho|are you there)[?!. ]*$/iu;
+  return shortChat.test(value) || personalQuestion.test(value);
+}
 function isLikelyShareableContentPost(text, media = null) {
   const value = String(text || '').trim();
   if (/^\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\]$/i.test(value)) {
     return !!(media?.data && media?.mimeType);
   }
   if (!value) return !!(media?.data && media?.mimeType);
+  if (isClearlyPersonalChatMessage(value)) return false;
   const words = value.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
   const hasEmoji = /\p{Extended_Pictographic}/u.test(value);
   const hasMultipleLines = /\r?\n/.test(value);
   const hasQuotePunctuation = /[.!?।॥…:]/u.test(value);
-  return words.length >= 7 && (hasEmoji || hasMultipleLines || (words.length >= 10 && hasQuotePunctuation));
+  // Short but clearly expressive captions/quotes should also get a safe re-check.
+  if (words.length >= 3 && (hasEmoji || hasMultipleLines || hasQuotePunctuation)) return true;
+  return words.length >= 7;
 }
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
