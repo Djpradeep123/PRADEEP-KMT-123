@@ -677,7 +677,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         if (media?.data && media?.mimeType) parts.push({ inline_data: { mime_type: media.mimeType, data: media.data.toString('base64') } });
         const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.7, maxOutputTokens: 160 } }),
+          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.7, maxOutputTokens: 220 } }),
           signal: AbortSignal.timeout(30000)
         });
         const data = await response.json().catch(() => ({}));
@@ -694,7 +694,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         }
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
-          body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content }], temperature: 0.7, max_tokens: 160 }),
+          body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content }], temperature: 0.7, max_tokens: 220 }),
           signal: AbortSignal.timeout(30000)
         });
         const data = await response.json().catch(() => ({}));
@@ -710,7 +710,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
           if (media?.data && media?.mimeType) retryParts.push({ inline_data: { mime_type: media.mimeType, data: media.data.toString('base64') } });
           const retryResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: retryParts }], generationConfig: { temperature: 0.4, maxOutputTokens: 160 } }),
+            body: JSON.stringify({ contents: [{ parts: retryParts }], generationConfig: { temperature: 0.4, maxOutputTokens: 220 } }),
             signal: AbortSignal.timeout(30000)
           });
           const retryData = await retryResponse.json().catch(() => ({}));
@@ -723,7 +723,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
           }
           const retryResponse = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
-            body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: retryContent }], temperature: 0.4, max_tokens: 160 }),
+            body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: retryContent }], temperature: 0.4, max_tokens: 220 }),
             signal: AbortSignal.timeout(30000)
           });
           const retryData = await retryResponse.json().catch(() => ({}));
