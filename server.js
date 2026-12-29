@@ -360,7 +360,7 @@ const AUTO_REPLY_EMOJI_RULES = [
   { pattern: /(?:\b(?:cheque|check|signature|sign|pen|paper|ink|stamp|document|form|file)\b|चेक|हस्ताक्षर|दस्तखत|दस्खत|पेन|कलम|कागज|काग़ज़|स्याही|मुहर|दस्तावेज|फॉर्म|फाइल)/iu, emojis: ['🖊️','📝','📄','📃','✍️','🖋️','📑'] },
   { pattern: /(?:\b(?:manager|office|boss|staff|employee|meeting|work|job|business)\b|मैनेजर|प्रबंधक|ऑफिस|दफ्तर|मालिक|कर्मचारी|बैठक|काम|नौकरी|व्यापार)/iu, emojis: ['💼','🗂️','📊','🧑‍💼','📌','🗓️'] },
   { pattern: /(?:\b(?:joke|funny|laugh|comedy|punchline|prank)\b|जोक|मजाक|मज़ाक|हँसी|हंसी|हास्य|चुटकुला|चुटकुले|ठहाका)/iu, emojis: ['😂','🤣','😆','🤭','😹','🎭','😜'] },
-  { pattern: /(?:\b(?:love|heart|miss|romance|relationship|beloved)\b|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्ता|अपनापन)/iu, emojis: ['💗','💞','💕','💘','💝','🩷','🫶'] },
+  { pattern: /(?:\b(?:love|heart|miss|romance|relationship|beloved|feeling|feelings)\b|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्त|अपनापन|एहसास|महसूस|गहराई|चाहत|ममता)/iu, emojis: ['💗','💞','💕','💘','💝','🩷','🫶','💓','🌹'] },
   { pattern: /(?:\b(?:sad|pain|hurt|lonely|alone|tears|cry|separation)\b|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख)/iu, emojis: ['🥀','🌧️','🕯️','🪽','🌙','🌫️'] },
   { pattern: /(?:\b(?:happy|smile|joy|happiness)\b|खुशी|मुस्कान|प्रसन्न|आनंद|हर्ष)/iu, emojis: ['😊','😄','🌞','🌼','✨'] },
   { pattern: /(?:\b(?:celebration|congrat|success|winner|birthday|win)\b|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|जश्न|कामयाबी)/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅'] },
