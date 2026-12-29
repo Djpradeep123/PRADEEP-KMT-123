@@ -366,26 +366,52 @@ function stripReplyEmojis(value) {
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
   const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
-  if (!clean) return clean;
-  const matchingRules = AUTO_REPLY_EMOJI_RULES.filter(rule => rule.pattern.test(clean));
-  const fallbackRules = EMOJI_FALLBACK_RULES.filter(rule => rule.pattern.test(clean));
-  const matches = [...matchingRules, ...fallbackRules];
-  if (!matches.length) return clean;
-  const wordCount = (clean.match(/[\p{L}\p{M}\p{N}]+/gu) || []).length;
-  const maxEmojis = wordCount > 12 ? 2 : 1;
-  const chosen = [];
-  for (const rule of matches) {
-    const options = rule.emojis.filter(emoji => !chosen.includes(emoji) && !autoReplyRecentEmojis.includes(emoji));
-    if (!options.length) continue;
-    chosen.push(options[Math.floor(Math.random() * options.length)]);
-    if (chosen.length >= maxEmojis) break;
-  }
-  if (!chosen.length) return clean;
-  for (const emoji of chosen) {
+  const words = [...clean.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  if (!words.length) return clean;
+
+  const selected = new Set();
+  const insertions = [];
+  for (let i = 0; i < words.length; i += 2) {
+    const first = words[i];
+    const second = words[i + 1] || first;
+    const endAt = second.index + second[0].length;
+    const chunk = clean.slice(first.index, endAt);
+    const nearby = clean.slice(Math.max(0, first.index - 28), Math.min(clean.length, endAt + 28));
+    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk))
+      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(chunk))
+      || AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(nearby))
+      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(nearby));
+
+    const contextualPool = rule ? rule.emojis : EMOJI_NEUTRAL_CONTEXT;
+    let available = contextualPool.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.includes(emoji));
+    if (!available.length) available = contextualPool.filter(emoji => !selected.has(emoji));
+    if (!available.length) {
+      const allContextual = [...AUTO_REPLY_EMOJI_RULES, ...EMOJI_FALLBACK_RULES].flatMap(item => item.emojis);
+      available = [...new Set(allContextual)].filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.includes(emoji));
+    }
+    if (!available.length) {
+      available = EMOJI_NEUTRAL_CONTEXT.filter(emoji => !selected.has(emoji));
+    }
+    if (!available.length) {
+      // There are more word-pairs than unique configured emojis; do not repeat an emoji in this reply.
+      break;
+    }
+
+    const emoji = available[Math.floor(Math.random() * available.length)];
+    selected.add(emoji);
     autoReplyRecentEmojis.push(emoji);
     if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
+
+    const tail = clean.slice(endAt);
+    const punctuation = tail.match(/^[,.;:!?।॥…]+/u)?.[0] || '';
+    insertions.push({ at: endAt + punctuation.length, emoji });
   }
-  return clean + ' ' + chosen.join(' ');
+
+  let result = clean;
+  for (const item of insertions.reverse()) {
+    result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
+  }
+  return result;
 }
 
 // Apply one distinct, context-matched emoji after each one/two-word group.
