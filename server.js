@@ -691,17 +691,27 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
   }
   throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
 }
-// Wrap every outgoing WhatsApp text/caption at word boundaries so long
-// captions remain readable in ALL modes (manual, AI, fun, Auto Reply, etc.).
-function wrapWhatsAppText(value, maxLineGraphemes = 34) {
+// Wrap outgoing WhatsApp text/captions using visual width, not raw character
+// count. Hindi graphemes and emoji occupy more screen space than plain ASCII;
+// WhatsApp formatting markers are not visible and therefore add no width.
+function wrapWhatsAppText(value, maxLineWidth = 30) {
   const input = String(value ?? '').replace(/\r\n?/g, '\n');
   if (!input) return input;
   const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
     : null;
-  const graphemeLength = text => segmenter
-    ? [...segmenter.segment(text)].length
-    : Array.from(text).length;
+  const graphemes = text => segmenter
+    ? [...segmenter.segment(text)].map(item => item.segment)
+    : Array.from(text);
+
+  const visibleWidth = text => graphemes(text).reduce((width, unit) => {
+    if (unit === '*' || unit === '_' || unit === '~' || unit.charCodeAt(0) === 96) return width;
+    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(unit)) return width + 2;
+    if (/^\s+$/u.test(unit)) return width + 0.45;
+    if (/[।॥,.;:!?'"(){}\-–—]/u.test(unit)) return width + 0.55;
+    if (/\p{Script=Devanagari}/u.test(unit)) return width + 1.15;
+    return width + 1;
+  }, 0);
 
   return input.split('\n').map(paragraph => {
     const trimmed = paragraph.trim();
@@ -715,7 +725,7 @@ function wrapWhatsAppText(value, maxLineGraphemes = 34) {
         continue;
       }
       const candidate = line + ' ' + word;
-      if (graphemeLength(candidate) <= maxLineGraphemes) {
+      if (visibleWidth(candidate) <= maxLineWidth) {
         line = candidate;
       } else {
         lines.push(line);
