@@ -97,6 +97,7 @@ async function loadSettings() {
     if($('#fba-gap')) $('#fba-gap').value = data.fbaGapSeconds ?? 10;
     if($('#fba-gap-value')) $('#fba-gap-value').textContent = (data.fbaGapSeconds ?? 10) + ' sec';
     if($('#fba-content-mode'))$('#fba-content-mode').value=['shayari','jokes','alternating','random'].includes(data.fbaContentMode)?data.fbaContentMode:'random';
+    if($('#fba-watermark-enabled'))$('#fba-watermark-enabled').checked=data.fbaWatermarkEnabled!==false;
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
     
@@ -550,10 +551,10 @@ async function saveFbaSettings(){
  const groups=$$('#fba-group-list input[type="checkbox"]:checked').map(input=>input.value);
  const note=$('#fba-settings-note');note.textContent='Saving FBA settings…';
  try{
-  const response=await fetch('/api/fba-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({gapSeconds:gap,groups,contentMode:$('#fba-content-mode').value||'random'})});
+  const response=await fetch('/api/fba-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({gapSeconds:gap,groups,contentMode:$('#fba-content-mode').value||'random',watermarkEnabled:$('#fba-watermark-enabled').checked})});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save FBA settings.');
   window.savedGroupSettings={...(window.savedGroupSettings||{}),fbaGroups:data.groups};
-  note.textContent='Saved · '+data.groups.length+' groups · '+data.gapSeconds+' sec gap · '+($('#fba-content-mode').selectedOptions[0]?.textContent||'Random');showToast('FBA settings saved.');
+  note.textContent='Saved · '+data.groups.length+' groups · '+data.gapSeconds+' sec gap · '+($('#fba-content-mode').selectedOptions[0]?.textContent||'Random')+' · Watermark '+(data.watermarkEnabled?'ON':'OFF');showToast('FBA settings saved.');
  }catch(error){note.textContent=error.message;showToast(error.message,'error');}
 }
 $('#fba-gap')?.addEventListener('input',event=>{$('#fba-gap-value').textContent=event.target.value+' sec';});
