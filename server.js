@@ -821,17 +821,16 @@ async function handleAutoReplyMessage(sock, message) {
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
-  // Strict opt-in: Auto Reply must never join ordinary group conversations.
-  // It responds only when this WhatsApp account is explicitly mentioned or
-  // the incoming message is a reply to this account's own message.
-  if (!directed) {
-    addBotEvent('NOT DIRECTED SKIPPED', 'No reply sent: the bot was not mentioned and its message was not quoted.');
-    return;
-  }
   const text = getIncomingMessageText(message);
   const hasImage = !!body.imageMessage;
   const hasVideo = !!body.videoMessage;
   if (!text && !hasImage && !hasVideo) return;
+  // Deterministically ignore unmistakable personal-chat fillers before AI.
+  // Standalone content posts (including short quotes/captions and media) remain eligible.
+  if (!directed && !hasImage && !hasVideo && isClearlyPersonalChatMessage(text)) {
+    addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent: this is a personal greeting, acknowledgement, or direct chat prompt.');
+    return;
+  }
   // Message IDs are scoped to a group: the same ID in another group must not
   // suppress a valid content reply there.
   const seenKey = groupId + ':' + key.id;
@@ -885,7 +884,14 @@ async function handleAutoReplyMessage(sock, message) {
       }
     }
     let rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName, directed, media);
-    // Content-only retries are intentionally disabled: replies require an explicit mention or quote of the bot.
+    if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && !directed && isLikelyShareableContentPost(text, media)) {
+      addBotEvent('CONTENT RE-CHECK', 'A likely content post was re-evaluated after an initial skip.');
+      rawReply = await generateAutoReplyWithFailover(text, senderName, false, media, true);
+      if (/^\[SKIP\]$/i.test(String(rawReply).trim())) {
+        addBotEvent('CONTENT FINAL REVIEW', 'The likely content post was checked again; personal-chat and safety exclusions remain active.');
+        rawReply = await generateAutoReplyWithFailover(text, senderName, false, media, true, true);
+      }
+    }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
       return;
