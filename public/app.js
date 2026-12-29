@@ -82,8 +82,8 @@ async function loadSettings() {
     if($('#home-gap-note')) $('#home-gap-note').textContent = 'Loaded from settings · ' + (data.postingGapSeconds ?? 0) + ' seconds';
     const manualData=await fetch('/api/manual/texts').then(r=>r.json()).catch(()=>({total:0}));uniqueShayariItems.clear();for(let i=0;i<(manualData.total||0);i++)uniqueShayariItems.add('item-'+i);updateManualTextCount();
     for (const [mode, enabled] of Object.entries(data.modes || {})) {
-      const input = document.querySelector('[data-mode="' + mode + '"]');
-      if (input) input.checked = !!enabled;
+      const inputs = $$('[data-mode="' + mode + '"]');
+      inputs.forEach(input => input.checked = !!enabled);
       updateModeStatus(mode, !!enabled);
     }
     $('#watermark-text').value = data.watermark || '';
@@ -258,8 +258,8 @@ async function syncPostingModes(){
   const response=await fetch('/api/modes/state',{cache:'no-store'});if(!response.ok)return;
   const data=await response.json();
   for(const mode of ['manual','ai','content','media','fun','fba']){
-   const enabled=!!data.modes?.[mode],input=document.querySelector('[data-mode="'+mode+'"]');
-   if(input)input.checked=enabled;
+   const enabled=!!data.modes?.[mode],inputs=$$('[data-mode="'+mode+'"]');
+   inputs.forEach(input=>input.checked=enabled);
    updateModeStatus(mode,enabled);
    const reason=data.reasons?.[mode]||'';
    if(reason&&lastModeReasons[mode]!==reason){showToast(mode.toUpperCase()+' auto OFF: '+reason,'error');lastModeReasons[mode]=reason;}
@@ -268,11 +268,12 @@ async function syncPostingModes(){
 }
 setInterval(syncPostingModes,4000);
 function updateModeStatus(mode, enabled) {
-  const pill = $('#status-' + mode);
-  if (!pill) return;
-  pill.textContent = enabled ? 'STARTED' : 'STOPPED';
-  pill.classList.toggle('on', enabled);
-  pill.classList.toggle('off', !enabled);
+  const pills = [$('#status-' + mode), $('#status-' + mode + '-page')].filter(Boolean);
+  for (const pill of pills) {
+    pill.textContent = enabled ? 'STARTED' : 'STOPPED';
+    pill.classList.toggle('on', enabled);
+    pill.classList.toggle('off', !enabled);
+  }
 }
 $$('[data-mode]').forEach((input) => input.addEventListener('change', async () => {
   const mode = input.dataset.mode;
