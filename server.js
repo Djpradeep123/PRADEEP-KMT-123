@@ -382,33 +382,36 @@ function stripReplyEmojis(value) {
     .trim();
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
-  // Never reuse the incoming post's category for every phrase in the reply.
-  // Match each two-word phrase against its own words and nearby sentence context.
-  const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
-  const words = [...clean.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu)];
+  // Keep Gemini wording, but normalize emoji placement deterministically from the
+  // actual reply phrases. Never add neutral/decorative emojis when no word matches.
+  const clean = stripReplyEmojis(reply).replace(/\\s+/g, ' ').trim();
+  const words = [...clean.matchAll(/[\\p{L}\\p{M}\\p{N}]+/gu)];
   if (!words.length) return clean;
   const selected = new Set();
   const insertions = [];
   for (let i = 0; i < words.length; i += 2) {
     const first = words[i];
-    const last = words[Math.min(i + 1, words.length - 1)];
+    const last = words[i + 1] || first;
     const endAt = last.index + last[0].length;
-    const chunk = clean.slice(first.index, endAt);
-    const nearby = clean.slice(Math.max(0, first.index - 18), Math.min(clean.length, endAt + 18));
-    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk))
-      || AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(nearby));
-    // If no words clearly match a meaning, don't insert a random/unrelated emoji.
-    if (!rule) continue;
-    let available = rule.emojis.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.includes(emoji));
-    if (!available.length) available = rule.emojis.filter(emoji => !selected.has(emoji));
-    if (!available.length) continue;
-    const emoji = available[Math.floor(Math.random() * available.length)];
+    const phrase = clean.slice(first.index, endAt);
+    const nearby = clean.slice(Math.max(0, first.index - 12), Math.min(clean.length, endAt + 12));
+    const match = AUTO_REPLY_EMOJI_RULES.find(rule => rule.pattern.test(phrase))
+      || AUTO_REPLY_EMOJI_RULES.find(rule => rule.pattern.test(nearby));
+    if (!match) continue;
+    let choices = match.emojis.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.slice(-20).includes(emoji));
+    if (!choices.length) choices = match.emojis.filter(emoji => !selected.has(emoji));
+    if (!choices.length) continue;
+    const emoji = choices[Math.floor(Math.random() * choices.length)];
     selected.add(emoji);
     autoReplyRecentEmojis.push(emoji);
-    if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
+    if (autoReplyRecentEmojis.length > 80) autoReplyRecentEmojis.shift();
     const punctuation = clean.slice(endAt).match(/^[,.;:!?।॥…]+/u)?.[0] || '';
     insertions.push({ at: endAt + punctuation.length, emoji });
   }
+  let result = clean;
+  for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
+  return result;
+}
   let result = clean;
   for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
   return result;
@@ -632,7 +635,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     ? 'The member directly mentioned this account or replied to this account. Answer only the actual point in a natural, helpful way. If they ask about the bot, its owner/developer, Pradeep, credentials, source code, or private/personal information about anyone, reply exactly: ' + BOT_PRIVATE_INFO_REPLY + ' Never disclose or guess private/internal details. '
     : 'You are a WhatsApp group content commenter. Your job is to respond to EVERY genuine content post in the selected group, not just Shayari or quotes. Treat meaningful shared text, captions, jokes, memes, photos, videos, devotional posts, educational information, useful tips, public announcements, creative writing, stories, and other substantive posts as eligible for a relevant comment. Do not skip a genuine content post merely because it is short, uses few words, has no caption but contains analyzable media, is stylized, or is written as a reply to another group member. If a message quotes another member, classify the new message text/caption itself: a new quote, poem, joke, thought, useful point, or media post is eligible; a short conversational response to that member is not. First understand the actual words and attached media; then write one concise, natural reaction that refers specifically to the content. Skip ONLY clearly ordinary personal conversation that is not itself a content post: greetings addressed to a person, thanks/acknowledgements, ok/hmm, personal questions or updates, tagging someone without adding content, and casual one-to-one talk. Examples to skip: "Dhanwad", "thanks", "ok", "hmm", "good morning" addressed to a person, "where are you?", "call me", "what are you doing?". Do not skip a substantive post merely because it has reply context. '
     )
-    + responseLanguageRule
+      + ' STYLE AND LENGTH: Match reply length to the incoming content. For a joke or funny post, write a short, genuinely funny, original reaction of 2–3 concise sentences, in ONE continuous WhatsApp paragraph with NO line breaks. Make the humour fit the actual topic; no stale Santa-Banta templates, stock punchlines, or forced jokes. Do not turn a short joke into a long story. For simple greetings or messages, keep it brief. For shayari, respond to its exact emotion and meaning in 2–3 thoughtful concise sentences. For captions, photos and videos, respond specifically to what is actually written or visibly shown. Never merely repeat or paraphrase the incoming post. Avoid filler agreement and generic compliments. If media cannot be understood, return [SKIP] rather than guessing. '
     + safetyRule
           + ` NATURAL PREMIUM GROUP VOICE: Sound like a thoughtful, well-spoken real member of this shayari group. The reply should feel authentic and effortless, but also polished, meaningful and worth reading—not cheap, careless, childish, overfriendly, or like an AI assistant. Use fluent, natural Hindi/Hinglish with clean grammar and a confident, composed tone. Be warm without overdoing praise. Choose a precise reaction to the post's actual emotion, thought, wordplay, or visual detail. A short line is fine only when it carries a real point; never send empty agreement. Never introduce yourself as AI or mention being a bot. Avoid stock phrases such as 'बात तो बिल्कुल सही है', 'सच कहा', 'वाह क्या बात है', 'बहुत सुंदर', 'आपने बहुत अच्छा लिखा', 'दिल को छू लेने वाली पंक्तियाँ' and 'This is so inspiring'. Do not sound like a motivational quote page, customer-support agent, teacher, or formal review. Do not repeat the post or merely paraphrase it. Do not invent visual details or personal experiences. `
       + ' STYLE AND LENGTH: Match the reply length to the incoming content. For a joke or funny post, write a genuinely funny, original, natural joke/reaction with enough setup and payoff to feel satisfying (about 3–4 short sentences worth of content), but keep it as ONE continuous WhatsApp paragraph with NO line breaks. Do not use stale Santa-Banta templates, stock punchlines, or forced jokes; make the humour fit the actual topic. For simple greetings or simple messages, keep it brief. For shayari, respond to its exact emotion and meaning in 2–3 thoughtful concise sentences. For captions, photos and videos, respond specifically to what is actually written or visibly shown. Never merely repeat or paraphrase the incoming post. Avoid filler agreement, generic compliments, unnecessary explanations, and forced poetic wording. If media cannot be understood, return [SKIP] rather than guessing. '
@@ -828,6 +831,12 @@ async function handleAutoReplyMessage(sock, message) {
   // Ordinary shared content is eligible without a mention. The AI content classifier
   // below must skip personal back-and-forth, including replies between other members.
   const repliedToOtherMember = hasReplyContext && !directed;
+  // STRICT THREAD BOUNDARY: if this message is a reply to another member, never join
+  // that member-to-member thread. Only a direct mention of this bot overrides the gate.
+  if (repliedToOtherMember) {
+    addBotEvent('PERSONAL THREAD SKIPPED', 'No reply: this message is inside another member’s conversation thread.');
+    return;
+  }
   // Do not discard a message only because it quotes another member.
   // The message's own text/caption is classified below; personal back-and-forth is still skipped by the AI.
   const groupId = key.remoteJid;
