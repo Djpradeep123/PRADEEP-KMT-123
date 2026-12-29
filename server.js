@@ -691,50 +691,10 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
   }
   throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
 }
-// Wrap outgoing WhatsApp text/captions using visual width, not raw character
-// count. Hindi graphemes and emoji occupy more screen space than plain ASCII;
-// WhatsApp formatting markers are not visible and therefore add no width.
-function wrapWhatsAppText(value, maxLineWidth = 24) {
-  const input = String(value ?? '').replace(/\r\n?/g, '\n');
-  if (!input) return input;
-  const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
-    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-    : null;
-  const graphemes = text => segmenter
-    ? [...segmenter.segment(text)].map(item => item.segment)
-    : Array.from(text);
-
-  const visibleWidth = text => graphemes(text).reduce((width, unit) => {
-    if (unit === '*' || unit === '_' || unit === '~' || unit.charCodeAt(0) === 96) return width;
-    if (/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(unit)) return width + 2;
-    if (/^\s+$/u.test(unit)) return width + 0.45;
-    if (/[।॥,.;:!?'"(){}\-–—]/u.test(unit)) return width + 0.55;
-    if (/\p{Script=Devanagari}/u.test(unit)) return width + 1;
-    return width + 1;
-  }, 0);
-
-  return input.split('\n').map(paragraph => {
-    const trimmed = paragraph.trim();
-    if (!trimmed) return '';
-    const words = trimmed.split(/\s+/u);
-    const lines = [];
-    let line = '';
-    for (const word of words) {
-      if (!line) {
-        line = word;
-        continue;
-      }
-      const candidate = line + ' ' + word;
-      if (visibleWidth(candidate) <= maxLineWidth) {
-        line = candidate;
-      } else {
-        lines.push(line);
-        line = word;
-      }
-    }
-    if (line) lines.push(line);
-    return lines.join('\n');
-  }).join('\n');
+// Keep outgoing WhatsApp text and captions on one continuous line.
+// Existing newline characters are converted to spaces; no automatic wrapping.
+function wrapWhatsAppText(value) {
+  return String(value ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ').replace(/[ \t]+/g, ' ').trim();
 }
 
 function wrapWhatsAppOutboundContent(args) {
@@ -744,9 +704,9 @@ function wrapWhatsAppOutboundContent(args) {
   const nextContent = { ...content };
   for (const field of ['text', 'caption']) {
     if (typeof nextContent[field] === 'string' && nextContent[field]) {
-      const wrapped = wrapWhatsAppText(nextContent[field]);
-      if (wrapped !== nextContent[field]) {
-        nextContent[field] = wrapped;
+      const normalized = wrapWhatsAppText(nextContent[field]);
+      if (normalized !== nextContent[field]) {
+        nextContent[field] = normalized;
         changed = true;
       }
     }
