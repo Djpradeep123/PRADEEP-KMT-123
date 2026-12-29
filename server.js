@@ -114,7 +114,7 @@ const photoUpload = multer({
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, fba: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100, funContentMode: 'random', funLastContentType: null,
+  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, fbaWatermarkEnabled: true, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100, funContentMode: 'random', funLastContentType: null,
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
@@ -176,6 +176,7 @@ if (Array.isArray(settings.apiKeys)) {
 settings.modeStopReasons = settings.modeStopReasons || {};
 settings.postingGapSeconds = Math.max(0, Math.min(20, Number(settings.postingGapSeconds) || 0));
 settings.fbaGroups = Array.isArray(settings.fbaGroups) ? settings.fbaGroups : [];
+settings.fbaWatermarkEnabled = settings.fbaWatermarkEnabled !== false;
 settings.fbaGapSeconds = Number.isInteger(Number(settings.fbaGapSeconds)) && Number(settings.fbaGapSeconds) >= 1 && Number(settings.fbaGapSeconds) <= 30 ? Number(settings.fbaGapSeconds) : 10;
 let requestedPairingPhone = null;
 function bindGroupsToWhatsAppAccount(rawJid, explicitlyPairedPhone = null) {
@@ -1457,7 +1458,7 @@ async function runFbaPostingCycle() {
     }
     job.sentGroups = Array.isArray(job.sentGroups) ? job.sentGroups : [];
     const styled = applyPostingStyle(applyAiEmojiCadence(job.text), settings.postFormat);
-    const messageText = composePostingCaption(styled, settings.watermark);
+    const messageText = composePostingCaption(styled, settings.fbaWatermarkEnabled ? settings.watermark : '');
     let failed = false;
     for (const groupId of groups) {
       if (job.sentGroups.includes(groupId)) continue;
@@ -1635,12 +1636,13 @@ app.put('/api/fba-settings', (req, res) => {
   settings.fbaGapSeconds = gap;
   settings.fbaGroups = groups;
   settings.fbaContentMode=contentMode;
+  settings.fbaWatermarkEnabled=req.body?.watermarkEnabled !== false;
   settings.fbaLastContentType=null;
   settings.fbaGapUpdatedAt = new Date().toISOString();
   settings.updatedAt = settings.fbaGapUpdatedAt;
   writeSettings(settings);
   res.set('Cache-Control','no-store');
-  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups,contentMode:settings.fbaContentMode});
+  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups,contentMode:settings.fbaContentMode,watermarkEnabled:settings.fbaWatermarkEnabled});
 });
 
 app.put('/api/auto-reply-settings', (req, res) => {
@@ -1886,17 +1888,18 @@ app.delete('/api/keys/:id', (req, res) => {
 
 function validatePostingMode(mode) {
   if (!waStatus.connected || !waSocket) return 'WhatsApp कनेक्ट नहीं है। पहले WhatsApp कनेक्ट करें।';
+  if (mode === 'fba') {
+    if (!Array.isArray(settings.fbaGroups) || settings.fbaGroups.length === 0) return 'पहले FBA Groups में कम से कम एक Group चुनकर Save करें।';
+    if (settings.fbaWatermarkEnabled !== false && !String(settings.watermark || '').trim()) return 'FBA Watermark ON है, लेकिन Global Watermark खाली है। FBA Watermark OFF करें या Global Watermark सेव करें।';
+    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।';
+    return null;
+  }
   if (!Array.isArray(settings.postingGroups) || settings.postingGroups.length === 0) return 'कोई Posting Group चुना नहीं है। पहले Groups चुनें।';
   if (mode === 'media') {
     const needsGlobalWatermark = mediaLibrary.some(item => !['custom','none'].includes(String(item.watermarkChoice || 'global')));
     if (needsGlobalWatermark && !String(settings.watermark || '').trim()) return 'Media में Global Watermark चुना है, लेकिन Dashboard का Global Watermark खाली है।';
   } else if (!String(settings.watermark || '').trim()) {
     return 'Global Watermark खाली है। पहले Watermark सेव करें।';
-  }
-  if (mode === 'fba') {
-    if (!settings.fbaGroups.length) return 'पहले FBA Groups में कम से कम एक Group चुनकर Save करें।';
-    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।';
-    return null;
   }
   if (mode === 'content') {
     if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
