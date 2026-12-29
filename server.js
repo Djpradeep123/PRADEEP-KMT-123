@@ -465,78 +465,7 @@ function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis)
 }
 
 
-const AUTO_REPLY_EMOJI_RECENT = [];
-const AUTO_REPLY_EMOJI_BANKS = {
-  joke: ['😂','🤣','😆','🤭','😜','😹','🙃','😅','🥴','🤪','😏','🫢'],
-  love: ['❤️','💗','💞','💕','💘','🌹','🫶','💓','💝','💟','🥰','😘'],
-  sad: ['🥀','💔','😔','🌧️','🌙','🖤','🕯️','😢','🫂','🌫️','🍂','🪽'],
-  friendship: ['🤝','🫂','🧡','🫶','👬','💛','🌟','🪢','🙌','💐'],
-  motivation: ['🔥','🚀','💪','⚡','🏆','🌱','🦁','🎯','✨','🧗'],
-  devotional: ['🙏','🪔','🛕','🌺','📿','🔱','🌼','🕉️','✨'],
-  nature: ['🌿','🌸','🌻','🌈','🍃','🌳','🦋','🌼','🌷','🌞'],
-  travel: ['🧭','🚆','🛣️','🧳','🗺️','🚗','🏞️','⛰️','🌍'],
-  education: ['📚','✏️','🧠','📖','🎓','📝','🔍','💡'],
-  finance: ['💰','🏦','💳','💵','🪙','📈','🧾','💸'],
-  office: ['💼','📊','🗂️','🗓️','🧑‍💼','📌','🖥️'],
-  greeting: ['👋','🌞','🌷','😊','☀️','🙌','🌼'],
-  general: ['✨','💬','🌟','🪄','💭','🫧','🎯','🧩','🌼','🪷','🦋','📍']
-};
-const AUTO_REPLY_WORD_EMOJI_RULES = [
-  { re: /(?:हँसी|हंसी|मज़ाक|मजाक|जोक|चुटकुल|हास्य|पंचलाइन|funny|joke|laugh|comedy|punchline)/iu, bank: 'joke' },
-  { re: /(?:प्यार|प्रेम|मोहब्बत|इश्क|दिल|चाहत|मिलन|अपनापन|love|heart|beloved|romance)/iu, bank: 'love' },
-  { re: /(?:दर्द|उदासी|उदास|आँसू|आंसू|जुदाई|तन्हा|अकेल|बिछड़|ग़म|गम|sad|pain|lonely|tears)/iu, bank: 'sad' },
-  { re: /(?:दोस्त|दोस्ती|यार|भाई|बहन|साथ|रिश्ता|friend|friendship|together)/iu, bank: 'friendship' },
-  { re: /(?:हौसला|मेहनत|सफलता|जीत|लक्ष्य|उम्मीद|प्रेरणा|हिम्मत|motivation|success|goal|努力)/iu, bank: 'motivation' },
-  { re: /(?:भगवान|ईश्वर|प्रभु|भक्ति|पूजा|प्रार्थना|मंदिर|आरती|देव|god|prayer|worship)/iu, bank: 'devotional' },
-  { re: /(?:फूल|प्रकृति|पेड़|हरियाली|बारिश|बादल|चाँद|चांद|सूरज|आसमान|मौसम|nature|flower|rain|moon|sky)/iu, bank: 'nature' },
-  { re: /(?:सफर|यात्रा|मंज़िल|मंजिल|रास्ता|घूम|travel|journey|trip|road)/iu, bank: 'travel' },
-  { re: /(?:पढ़ाई|किताब|ज्ञान|सीख|परीक्षा|स्कूल|study|book|learn|exam)/iu, bank: 'education' },
-  { re: /(?:पैसा|रुपये|रुपया|बैंक|खाता|वेतन|कमाई|money|cash|bank|rupee|salary)/iu, bank: 'finance' },
-  { re: /(?:ऑफिस|दफ्तर|मैनेजर|काम|नौकरी|मीटिंग|office|manager|work|job|meeting)/iu, bank: 'office' },
-  { re: /(?:नमस्ते|स्वागत|शुभs*प्रभात|सुप्रभात|good morning|welcome|hello|नमस्कार)/iu, bank: 'greeting' }
-];
-function detectAutoReplyEmojiBank(incomingText, replyText) {
-  const source = String(incomingText || '') + ' ' + String(replyText || '');
-  const jokeSignal = /(?:जोक|चुटकुल|मज़ाक|मजाक|हास्य|पंचलाइन|हँसी|हंसी|ठहाका|funny|joke|comedy|punchline|haha|lol|😂|🤣|😆|🤭)/iu.test(source);
-  if (jokeSignal) return 'joke';
-  for (const item of AUTO_REPLY_EMOJI_WORD_RULES) if (item.re.test(source)) return item.bank;
-  if (/(?:शायरी|ग़ज़ल|गजल|कविता|नज़्म|nazm|shayari|poetry|poem)/iu.test(source)) return 'love';
-  return 'general';
-}
-function addStrictContextualAutoReplyEmojis(reply, incomingText) {
-  const clean = stripReplyEmojis(reply).replace(/[ \t]+/g, ' ').trim();
-  const words = [...clean.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  if (words.length < 2) return clean;
-  const incomingBank = detectAutoReplyEmojiBank(incomingText, clean);
-  const selected = new Set();
-  const insertions = [];
-  // Strict 50% cadence: one distinct, relevant emoji after each two-word group.
-  for (let i = 0; i < words.length; i += 2) {
-    const first = words[i];
-    const last = words[Math.min(i + 1, words.length - 1)];
-    const endAt = last.index + last[0].length;
-    const phrase = clean.slice(first.index, endAt);
-    let bank = incomingBank;
-    for (const rule of AUTO_REPLY_WORD_EMOJI_RULES) {
-      if (rule.re.test(phrase)) { bank = rule.bank; break; }
-    }
-    const pool = AUTO_REPLY_EMOJI_BANKS[bank] || AUTO_REPLY_EMOJI_BANKS.general;
-    let available = pool.filter(e => !selected.has(e) && !AUTO_REPLY_EMOJI_RECENT.slice(-12).includes(e));
-    if (!available.length) available = pool.filter(e => !selected.has(e));
-    if (!available.length) available = AUTO_REPLY_EMOJI_BANKS.general.filter(e => !selected.has(e));
-    if (!available.length) continue;
-    const emoji = available[Math.floor(Math.random() * available.length)];
-    selected.add(emoji);
-    AUTO_REPLY_EMOJI_RECENT.push(emoji);
-    if (AUTO_REPLY_EMOJI_RECENT.length > 60) AUTO_REPLY_EMOJI_RECENT.shift();
-    const punctuation = clean.slice(endAt).match(/^[,.;:!?।॥…]+/u)?.[0] || '';
-    insertions.push({ at: endAt + punctuation.length, emoji });
-  }
-  let result = clean;
-  for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
-  return result;
-}
-
+// Auto Reply keeps Gemini-generated, meaning-matched emojis unchanged.
 const liveBotEvents = [];
 function addBotEvent(type, message) {
   liveBotEvents.unshift({ time: new Date().toISOString(), type, message: String(message || '').slice(0, 240) });
