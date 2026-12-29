@@ -497,7 +497,7 @@ const AUTO_REPLY_WORD_EMOJI_RULES = [
 ];
 function detectAutoReplyEmojiBank(incomingText, replyText) {
   const source = String(incomingText || '') + ' ' + String(replyText || '');
-  const jokeSignal = /(?:जोक|चुटकुल|मज़ाक|मजाक|हास्य|पंचलाइन|funny|joke|comedy|punchline|😂|🤣)/iu.test(source);
+  const jokeSignal = /(?:जोक|चुटकुल|मज़ाक|मजाक|हास्य|पंचलाइन|हँसी|हंसी|ठहाका|funny|joke|comedy|punchline|haha|lol|😂|🤣|😆|🤭)/iu.test(source);
   if (jokeSignal) return 'joke';
   for (const item of AUTO_REPLY_EMOJI_WORD_RULES) if (item.re.test(source)) return item.bank;
   if (/(?:शायरी|ग़ज़ल|गजल|कविता|नज़्म|nazm|shayari|poetry|poem)/iu.test(source)) return 'love';
@@ -510,10 +510,10 @@ function addStrictContextualAutoReplyEmojis(reply, incomingText) {
   const incomingBank = detectAutoReplyEmojiBank(incomingText, clean);
   const selected = new Set();
   const insertions = [];
-  // One emoji per 3–4 meaningful words (approximately 50% coverage of two-word groups).
-  for (let i = 0; i < words.length; i += 4) {
+  // Strict 50% cadence: one distinct, relevant emoji after each two-word group.
+  for (let i = 0; i < words.length; i += 2) {
     const first = words[i];
-    const last = words[Math.min(i + 3, words.length - 1)];
+    const last = words[Math.min(i + 1, words.length - 1)];
     const endAt = last.index + last[0].length;
     const phrase = clean.slice(first.index, endAt);
     let bank = incomingBank;
