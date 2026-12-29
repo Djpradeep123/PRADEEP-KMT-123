@@ -1781,7 +1781,12 @@ app.delete('/api/keys/:id', (req, res) => {
 function validatePostingMode(mode) {
   if (!waStatus.connected || !waSocket) return 'WhatsApp कनेक्ट नहीं है। पहले WhatsApp कनेक्ट करें।';
   if (!Array.isArray(settings.postingGroups) || settings.postingGroups.length === 0) return 'कोई Posting Group चुना नहीं है। पहले Groups चुनें।';
-  if (!String(settings.watermark || '').trim()) return 'Global Watermark खाली है। पहले Watermark सेव करें।';
+  if (mode === 'media') {
+    const needsGlobalWatermark = mediaLibrary.some(item => !['custom','none'].includes(String(item.watermarkChoice || 'global')));
+    if (needsGlobalWatermark && !String(settings.watermark || '').trim()) return 'Media में Global Watermark चुना है, लेकिन Dashboard का Global Watermark खाली है।';
+  } else if (!String(settings.watermark || '').trim()) {
+    return 'Global Watermark खाली है। पहले Watermark सेव करें।';
+  }
   if (mode === 'content') {
     if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
     if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
