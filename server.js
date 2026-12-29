@@ -394,13 +394,13 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
 const EMOJI_FALLBACK_RULES = [
   { pattern: /(?:\b(?:hi|hello|hey|namaste|welcome)\b|नमस्ते|हेलो|हाय|स्वागत)/iu, emojis: ['👋','🙋','🌞','🌼'] },
   { pattern: /(?:\b(?:please|plz|help|madad)\b|मदद|कृपया|सहायता|बताओ|बताइए|समझाओ)/iu, emojis: ['🙏','👐','🛟','🧭'] },
-  { pattern: /(?:\b(?:thanks|thank you|shukriya)\b|धन्यवाद|आभार|शुक्रिया)/iu, emojis: ['🙏','🌷','🤗','💐'] },
+  { pattern: /(?:\b(?:thanks|thank you|shukriya|dhanyawad|dhanyavaad|swagat|welcome)\b|धन्यवाद|आभार|शुक्रिया|स्वागत)/iu, emojis: ['🙏','🌷','🤗','💐'] },
   { pattern: /(?:\b(?:why|what|when|where|how|kya|kaise)\b|क्यों|क्या|कब|कहाँ|कैसे|कौन)/iu, emojis: ['❓','🤔','🔎','🧐'] },
   { pattern: /(?:\b(?:yes|haan|han|ji|okay|ok|theek)\b|ठीक|हाँ|जी|अच्छा|बिल्कुल)/iu, emojis: ['👍','👌','🫡','✅'] },
   { pattern: /(?:\b(?:no|nahi|nahin|stop)\b|नहीं|मत|रुको)/iu, emojis: ['🚫','🙅','✋','⛔'] },
   { pattern: /(?:\b(?:time|waqt|samay)\b|वक्त|समय|आज|कल|सुबह|शाम|रात)/iu, emojis: ['⏰','🕰️','🌅','🌙'] },
   { pattern: /(?:\b(?:idea|soch|vichar|plan)\b|ख्याल|विचार|सोच|योजना)/iu, emojis: ['💡','🧠','🗒️','🧩'] },
-  { pattern: /(?:\b(?:good|great|nice|accha|achha|badhiya)\b|शानदार|अच्छा|बेहतरीन|बढ़िया)/iu, emojis: ['🌟','👏','✨','🏵️'] }
+  { pattern: /(?:\b(?:good|great|nice|accha|achha|badhiya|beautiful|sundar|khubsurat)\b|शानदार|अच्छा|बेहतरीन|बढ़िया|सुंदर|खूबसूरत)/iu, emojis: ['🌟','👏','✨','🏵️'] }
 ];
 const EMOJI_NEUTRAL_CONTEXT = ['💬','🗨️','💭','📝','📍','🔖','🪄','🧩','🔆','🪷','🪁','🧿','🪶','🎯','🪞','🧵','🪐','🛎️','🗝️','🪄','📎','🧷','🫧','🌀'];
 function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis) {
