@@ -916,8 +916,10 @@ async function handleAutoReplyMessage(sock, message) {
       addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
       return;
     }
-    // Preserve Gemini's semantic emoji choices; the old post-processor stripped them and injected unrelated keyword-bank emojis.
-    const reply = applyAutoReplyStyle(rawReply);
+    // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
+    // The existing formatter uses nearby words and topic-specific emoji rules.
+    const emojiReadyReply = addContextualAutoReplyEmoji(rawReply, text);
+    const reply = applyAutoReplyStyle(emojiReadyReply);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
     autoReplyRecentReplies.push(reply);
