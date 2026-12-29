@@ -365,13 +365,13 @@ function stripReplyEmojis(value) {
     .trim();
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
-  const clean = stripReplyEmojis(reply).replace(/\\s+/g, ' ').trim();
+  const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
   if (!clean) return clean;
   const matchingRules = AUTO_REPLY_EMOJI_RULES.filter(rule => rule.pattern.test(clean));
   const fallbackRules = EMOJI_FALLBACK_RULES.filter(rule => rule.pattern.test(clean));
   const matches = [...matchingRules, ...fallbackRules];
   if (!matches.length) return clean;
-  const wordCount = (clean.match(/[\\p{L}\\p{M}\\p{N}]+/gu) || []).length;
+  const wordCount = (clean.match(/[\p{L}\p{M}\p{N}]+/gu) || []).length;
   const maxEmojis = wordCount > 12 ? 2 : 1;
   const chosen = [];
   for (const rule of matches) {
