@@ -589,7 +589,12 @@ function isBotPrivateInfoRequest(text) {
     /(?:बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|एडमिन|मालिक|डेवलपर).{0,65}(?:कैसे\s*(?:बनाया|बनाते|बना|चलाते)|किसने\s*(?:बनाया|बनाया है)|किसका\s*है|नंबर|फोन|ईमेल|पता|पासवर्ड|एपीआई|की|लॉगिन|सेटिंग|सोर्स\s*कोड|निजी|पर्सनल|प्राइवेट|डिटेल)/i,
     /(?:किसी\s*(?:व्यक्ति|इंसान|मेंबर|यूज़र|लड़के|लड़की)|उसके|उनके|इस\s*(?:व्यक्ति|इंसान)|प्रदीप|प्रदीप\s*कुमार).{0,55}(?:निजी|पर्सनल|प्राइवेट|असली\s*नाम|नंबर|फोन|ईमेल|पता|उम्र|परिवार|घर|लोकेशन|कॉन्टैक्ट|डिटेल|जानकारी)/i,
     /(?:निजी|पर्सनल|प्राइवेट|गुप्त|पासवर्ड|एपीआई\s*की|लॉगिन|सोर्स\s*कोड).{0,45}(?:जानकारी|डिटेल|बॉट|बोट|डैशबोर्ड|सर्वर|अकाउंट|व्यक्ति|इंसान|मेंबर)/i,
-    /(?:बॉट\s*कैसे\s*बनता|बॉट\s*कैसे\s*बनाया|किसने\s*बनाया|किसका\s*बॉट|मालिक\s*कौन|डेवलपर\s*कौन|पर्सनल\s*चीज|पर्सनल\s*जानकारी|किसी\s*के\s*बारे\s*में\s*(?:निजी|पर्सनल|डिटेल|जानकारी))/i
+    /(?:बॉट\s*कैसे\s*बनता|बॉट\s*कैसे\s*बनाया|किसने\s*बनाया|किसका\s*बॉट|मालिक\s*कौन|डेवलपर\s*कौन|पर्सनल\s*चीज|पर्सनल\s*जानकारी|किसी\s*के\s*बारे\s*में\s*(?:निजी|पर्सनल|डिटेल|जानकारी))/i,
+    // Any request that could reveal this bot's implementation or technical stack.
+    /(?:bot|बॉट|बोट|dashboard|डैशबोर्ड|this account).{0,90}(?:code|coding|programming|javascript|node\.?js|baileys|express|firebase|firestore|database|api|backend|frontend|framework|library|package|repository|repo|github|hosting|deployment|server|architecture|logic|workflow|function|algorithm|webhook|endpoint|config|settings|source|build|develop|technical|technology)/i,
+    /(?:code|coding|programming|javascript|node\.?js|baileys|express|firebase|firestore|database|api|backend|frontend|framework|library|package|repository|repo|github|hosting|deployment|server|architecture|logic|workflow|function|algorithm|webhook|endpoint|config|source).{0,90}(?:bot|बॉट|बोट|dashboard|डैशबोर्ड|this account)/i,
+    /(?:बॉट|बोट|डैशबोर्ड|सर्वर|इस\s*बॉट).{0,90}(?:कोडिंग|कोड|प्रोग्रामिंग|जावास्क्रिप्ट|नोड\s*जे?एस|बैइलीस|फायरबेस|डेटाबेस|एपीआई|बैकएंड|फ्रंटएंड|फ्रेमवर्क|लाइब्रेरी|पैकेज|रिपॉजिटरी|गिटहब|होस्टिंग|डिप्लॉय|आर्किटेक्चर|लॉजिक|फंक्शन|वेबहुक|एंडपॉइंट|टेक्निकल|तकनीकी|सोर्स)/i,
+    /(?:कोडिंग|प्रोग्रामिंग|जावास्क्रिप्ट|नोड\s*जे?एस|बैइलीस|फायरबेस|डेटाबेस|एपीआई|बैकएंड|फ्रंटएंड|फ्रेमवर्क|लाइब्रेरी|रिपॉजिटरी|गिटहब|होस्टिंग|डिप्लॉय|आर्किटेक्चर|सोर्स\s*कोड).{0,90}(?:बॉट|बोट|डैशबोर्ड|सर्वर|इस\s*बॉट)/i
   ];
   return patterns.some(pattern => pattern.test(q));
 }
@@ -639,7 +644,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     )
       + ' STYLE AND LENGTH: Match reply length to the incoming content. For a joke or funny post, write a short, genuinely funny, original reaction of no more than 2–3 concise sentences (about 3–4 short display lines maximum), in ONE continuous WhatsApp paragraph with NO line breaks. Make the humour fit the actual topic; no stale Santa-Banta templates, stock punchlines, or forced jokes. Do not turn a short joke into a long story. For simple greetings or messages, keep it brief. For shayari, respond to its exact emotion and meaning in 2–3 thoughtful concise sentences. For captions, photos and videos, respond specifically to what is actually written or visibly shown. Never merely repeat or paraphrase the incoming post. Avoid filler agreement and generic compliments. If media cannot be understood, return [SKIP] rather than guessing. '
     + safetyRule
-          + ` NATURAL PREMIUM GROUP VOICE: Sound like a thoughtful, well-spoken real member of this shayari group. The reply should feel authentic and effortless, but also polished, meaningful and worth reading—not cheap, careless, childish, overfriendly, or like an AI assistant. Use fluent, natural Hindi/Hinglish with clean grammar and a confident, composed tone. Be warm without overdoing praise. Choose a precise reaction to the post's actual emotion, thought, wordplay, or visual detail. A short line is fine only when it carries a real point; never send empty agreement. Never introduce yourself as AI or mention being a bot. Avoid stock phrases such as 'बात तो बिल्कुल सही है', 'सच कहा', 'वाह क्या बात है', 'बहुत सुंदर', 'आपने बहुत अच्छा लिखा', 'दिल को छू लेने वाली पंक्तियाँ' and 'This is so inspiring'. Do not sound like a motivational quote page, customer-support agent, teacher, or formal review. Do not repeat the post or merely paraphrase it. Do not invent visual details or personal experiences. `
+          + ` NATURAL PREMIUM GROUP VOICE: Sound like a thoughtful, well-spoken real member of this group. The reply should feel authentic and effortless, polished, meaningful and worth reading. Use fluent, natural Hindi/Hinglish with clean grammar and a confident, composed tone. Be warm, friendly, witty and conversational. When the context naturally invites it, occasional light, respectful, playful flirtatious banter is welcome; keep it wholesome, non-explicit, non-pressuring and never target or embarrass anyone. Do not flirt with distressing, serious, devotional, professional, or clearly unsuitable content. Add occasional natural humour when it fits, but never force it. Be warm without overdoing praise. Choose a precise reaction to the post's actual emotion, thought, wordplay, or visual detail. A short line is fine only when it carries a real point; never send empty agreement. Never introduce yourself as AI or mention being a bot. Avoid stock phrases such as 'बात तो बिल्कुल सही है', 'सच कहा', 'वाह क्या बात है', 'बहुत सुंदर', 'आपने बहुत अच्छा लिखा', 'दिल को छू लेने वाली पंक्तियाँ' and 'This is so inspiring'. Do not sound like a motivational quote page, customer-support agent, teacher, or formal review. Do not repeat the post or merely paraphrase it. Do not invent visual details or personal experiences. `
       + ' STYLE AND LENGTH: Match the reply length to the incoming content. For a joke or funny post, write a genuinely funny, original, natural reaction in no more than 2–3 concise sentences (about 3–4 short display lines maximum), but keep it as ONE continuous WhatsApp paragraph with NO line breaks. Never expand a small joke into a long story. Do not use stale Santa-Banta templates, stock punchlines, or forced jokes; make the humour fit the actual topic. For simple greetings or simple messages, keep it brief. For shayari, respond to its exact emotion and meaning in 2–3 thoughtful concise sentences. For captions, photos and videos, respond specifically to what is actually written or visibly shown. Never merely repeat or paraphrase the incoming post. Avoid filler agreement, generic compliments, unnecessary explanations, and forced poetic wording. If media cannot be understood, return [SKIP] rather than guessing. '
      + ' VARIETY: Do not follow a fixed opening or template. Vary length, rhythm and reaction naturally. Avoid generic compliments, repeated sentence shapes, repeated emojis, and replies that sound like a page admin. Recent replies to avoid repeating: ' + (autoReplyRecentReplies.slice(-30).map((item,i)=>(i+1)+'. '+item).join('\\n') || 'None') + '. '
      + ' LANGUAGE AND TONE: Match the selected language exactly. Use respectful, gender-neutral phrasing where possible; do not invent a sender gender. Avoid repeatedly describing yourself with gendered forms such as karta/karti, leta/leti, or deta/deti. '
@@ -790,15 +795,34 @@ async function handleAutoReplyMessage(sock, message) {
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
   if (message?.message?.protocolMessage || message?.message?.senderKeyDistributionMessage) return;
   // Only explicit mentions/replies to this account are direct conversations; other-member threads are skipped below.
-  const body = message?.message || {};
-  const context = body.extendedTextMessage?.contextInfo ||
-    body.imageMessage?.contextInfo ||
-    body.videoMessage?.contextInfo ||
-    body.documentMessage?.contextInfo ||
-    body.audioMessage?.contextInfo ||
-    body.stickerMessage?.contextInfo ||
-    body.buttonsResponseMessage?.contextInfo ||
-    body.templateButtonReplyMessage?.contextInfo || {};
+  // Unwrap Baileys ephemeral/view-once/document wrappers before reading text or reply metadata.
+  let body = message?.message || {};
+  for (let depth = 0; depth < 5; depth++) {
+    const wrapped = body.ephemeralMessage?.message ||
+      body.viewOnceMessage?.message ||
+      body.viewOnceMessageV2?.message ||
+      body.viewOnceMessageV2Extension?.message ||
+      body.documentWithCaptionMessage?.message ||
+      body.deviceSentMessage?.message;
+    if (!wrapped || wrapped === body) break;
+    body = wrapped;
+  }
+  // Find contextInfo across supported message types, including wrapped/caption variants.
+  const contextQueue = [body];
+  const visitedContextNodes = new Set();
+  let context = {};
+  while (contextQueue.length && visitedContextNodes.size < 80) {
+    const node = contextQueue.shift();
+    if (!node || typeof node !== 'object' || visitedContextNodes.has(node)) continue;
+    visitedContextNodes.add(node);
+    if (node.contextInfo && typeof node.contextInfo === 'object') {
+      context = node.contextInfo;
+      break;
+    }
+    for (const value of Object.values(node)) {
+      if (value && typeof value === 'object') contextQueue.push(value);
+    }
+  }
   const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   const botJids = [sock.user?.id, sock.user?.lid].filter(Boolean).map(String);
   const botIds = botJids.map(normalizeJid).filter(Boolean);
