@@ -356,19 +356,23 @@ const autoReplyInFlight = new Set();
 const autoReplyRecentReplies = []; // bounded in-memory history used only to avoid repetitive comments
 const autoReplyRecentEmojis = []; // prevent immediate repeats without permanently exhausting emoji choices
 const AUTO_REPLY_EMOJI_RULES = [
-  { pattern: /(?:^|[^a-z])(love|lovely|heart|miss you|romance|pyar|pyaar|mohabbat|ishq|dil)(?:$|[^a-z])|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्ता|अपनापन/iu, emojis: ['💗','💞','💕','💘','💝','🩷','❤️‍🩹','🫶'] },
-  { pattern: /(?:^|[^a-z])(sad|sorry|pain|hurt|lonely|alone|cry|tears|heartbreak)(?:$|[^a-z])|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख/iu, emojis: ['🥀','🌧️','🫧','🕯️','🪷','🪽','🌙','🌫️'] },
-  { pattern: /(?:^|[^a-z])(happy|smile|funny|joke|laugh|happiness)(?:$|[^a-z])|मजाक|मज़ाक|जोक|हँसी|हंसी|खुशी|मुस्कान|हंसना|हँसना|ठहाका/iu, emojis: ['😄','😹','🤭','😆','😁','😂','🤣','😜'] },
-  { pattern: /(?:^|[^a-z])(celebration|congrat|success|winner|birthday|win)(?:$|[^a-z])|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|मुबारक|जश्न|कामयाबी/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅','🌟','🎁'] },
-  { pattern: /(?:^|[^a-z])(nature|flower|garden|tree|green|beauty)(?:$|[^a-z])|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते|गुलाब|खुशबू|वसंत/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🪴','🌺','🪻'] },
-  { pattern: /(?:^|[^a-z])(music|song|sing|dance)(?:$|[^a-z])|गाना|संगीत|नाच|धुन|गीत|आवाज|आवाज़/iu, emojis: ['🎼','🎹','🎸','🎤','🪇','🎧','🪈','💃'] },
-  { pattern: /(?:^|[^a-z])(study|book|learn|exam|school)(?:$|[^a-z])|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख|शिक्षा/iu, emojis: ['📚','📝','📖','🧠','✏️','🔎','📓'] },
-  { pattern: /(?:^|[^a-z])(work|office|business|meeting)(?:$|[^a-z])|काम|मेहनत|व्यापार|दफ्तर|कारोबार|जिम्मेदारी/iu, emojis: ['💼','🗂️','📈','🧩','🛠️','📌','🗓️'] },
-  { pattern: /(?:^|[^a-z])(travel|trip|journey|road)(?:$|[^a-z])|सफर|यात्रा|रास्ता|मंजिल|घूमना|मुसाफिर/iu, emojis: ['🧭','🚆','🛣️','🧳','🚲','🗺️','⛵'] },
-  { pattern: /(?:^|[^a-z])(food|tea|coffee)(?:$|[^a-z])|खाना|चाय|कॉफी|भोजन|स्वाद|नाश्ता/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🥨','🍯'] },
-  { pattern: /(?:^|[^a-z])(photo|picture|camera|video|image)(?:$|[^a-z])|तस्वीर|फोटो|चित्र|वीडियो|नजारा|दृश्य/iu, emojis: ['📷','🎞️','🖼️','🔭','📸','🎥','🪞'] },
-  { pattern: /(?:^|[^a-z])(rain|weather|sun|moon|night)(?:$|[^a-z])|बारिश|मौसम|धूप|चाँद|चांद|रात|सूरज|बादल|आसमान/iu, emojis: ['🌦️','🌤️','🌌','🌠','☀️','🌜','⛅','🌧️'] },
-  { pattern: /(?:^|[^a-z])(goal|dream|hope|future|motivation)(?:$|[^a-z])|सपना|ख्वाब|ख़्वाब|उम्मीद|हौसला|लक्ष्य|प्रेरणा|इरादा/iu, emojis: ['🚀','🪄','🧗','🪁','🧿','🔆','🦋','🌱'] }
+  { pattern: /(?:\b(?:bank|money|cash|rupee|rupees|account|balance|payment|salary|withdraw|deposit|loan|wallet|finance)\b|बैंक|पैसा|रुपये|रुपया|खाता|खाते|बैलेंस|तनख्वाह|वेतन|जमा|निकाल|रकम|उधार|लेनदेन)/iu, emojis: ['🏦','💰','💵','🪙','💳','🧾','💸'] },
+  { pattern: /(?:\b(?:cheque|check|signature|sign|pen|paper|ink|stamp|document|form|file)\b|चेक|हस्ताक्षर|दस्तखत|दस्खत|पेन|कलम|कागज|काग़ज़|स्याही|मुहर|दस्तावेज|फॉर्म|फाइल)/iu, emojis: ['🖊️','📝','📄','📃','✍️','🖋️','📑'] },
+  { pattern: /(?:\b(?:manager|office|boss|staff|employee|meeting|work|job|business)\b|मैनेजर|प्रबंधक|ऑफिस|दफ्तर|मालिक|कर्मचारी|बैठक|काम|नौकरी|व्यापार)/iu, emojis: ['💼','🗂️','📊','🧑‍💼','📌','🗓️'] },
+  { pattern: /(?:\b(?:joke|funny|laugh|comedy|punchline|prank)\b|जोक|मजाक|मज़ाक|हँसी|हंसी|हास्य|चुटकुला|चुटकुले|ठहाका)/iu, emojis: ['😂','🤣','😆','🤭','😹','🎭','😜'] },
+  { pattern: /(?:\b(?:love|heart|miss|romance|relationship|beloved)\b|दिल|प्यार|प्रेम|मोहब्बत|इश्क|याद|यादें|मिलन|रिश्ता|अपनापन)/iu, emojis: ['💗','💞','💕','💘','💝','🩷','🫶'] },
+  { pattern: /(?:\b(?:sad|pain|hurt|lonely|alone|tears|cry|separation)\b|दर्द|उदास|अकेला|अकेली|आँसू|आंसू|रोना|तकलीफ|तन्हा|जुदाई|बिछड़|बिछड|गम|दुख)/iu, emojis: ['🥀','🌧️','🕯️','🪽','🌙','🌫️'] },
+  { pattern: /(?:\b(?:happy|smile|joy|happiness)\b|खुशी|मुस्कान|प्रसन्न|आनंद|हर्ष)/iu, emojis: ['😊','😄','🌞','🌼','✨'] },
+  { pattern: /(?:\b(?:celebration|congrat|success|winner|birthday|win)\b|शुभकामना|बधाई|जीत|सफलता|जन्मदिन|जश्न|कामयाबी)/iu, emojis: ['🎊','🎈','🏆','🥳','🎉','🏅'] },
+  { pattern: /(?:\b(?:nature|flower|garden|tree|green|rose)\b|फूल|पेड़|प्रकृति|बगीचा|हरियाली|पत्ते|गुलाब|खुशबू|वसंत)/iu, emojis: ['🌻','🌷','🌼','🍀','🌿','🌺'] },
+  { pattern: /(?:\b(?:music|song|sing|dance)\b|गाना|संगीत|नाच|धुन|गीत|आवाज|आवाज़)/iu, emojis: ['🎼','🎹','🎸','🎤','🎧','💃'] },
+  { pattern: /(?:\b(?:study|book|learn|exam|school)\b|पढ़ाई|किताब|ज्ञान|परीक्षा|स्कूल|सीख|शिक्षा)/iu, emojis: ['📚','📝','📖','🧠','✏️'] },
+  { pattern: /(?:\b(?:travel|trip|journey|road)\b|सफर|यात्रा|रास्ता|मंजिल|घूमना|मुसाफिर)/iu, emojis: ['🧭','🚆','🛣️','🧳','🗺️'] },
+  { pattern: /(?:\b(?:food|tea|coffee)\b|खाना|चाय|कॉफी|भोजन|स्वाद|नाश्ता)/iu, emojis: ['🍵','☕','🍰','🥭','🍓','🍯'] },
+  { pattern: /(?:\b(?:photo|picture|camera|video|image)\b|तस्वीर|फोटो|चित्र|वीडियो|नजारा|दृश्य)/iu, emojis: ['📷','🎞️','🖼️','📸','🎥'] },
+  { pattern: /(?:\b(?:rain|weather|sun|moon|night|sky)\b|बारिश|मौसम|धूप|चाँद|चांद|रात|सूरज|बादल|आसमान)/iu, emojis: ['🌦️','🌤️','🌌','🌠','☀️','🌙'] },
+  { pattern: /(?:\b(?:dream|hope|future|goal|motivation)\b|सपना|ख्वाब|ख़्वाब|उम्मीद|हौसला|लक्ष्य|प्रेरणा|इरादा)/iu, emojis: ['🚀','🪄','🧗','🪁','🔆','🦋','🌱'] },
+  { pattern: /(?:\b(?:kite|temple|priest|bell|worship|prayer)\b|पतंग|मंदिर|संत|पुजारी|घंटी|पूजा|प्रार्थना)/iu, emojis: ['🪁','🛕','🔔','🙏','🪔'] }
 ];
 function stripReplyEmojis(value) {
   return String(value || '')
@@ -378,25 +382,22 @@ function stripReplyEmojis(value) {
     .trim();
 }
 function addContextualAutoReplyEmoji(reply, incomingText) {
+  // Never reuse the incoming post's category for every phrase in the reply.
+  // Match each two-word phrase against its own words and nearby sentence context.
   const clean = stripReplyEmojis(reply).replace(/\s+/g, ' ').trim();
   const words = [...clean.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu)];
   if (!words.length) return clean;
-
   const selected = new Set();
   const insertions = [];
-  // Half the former density: one relevant emoji after about 3–4 words,
-  // instead of one after every 1–2 words.
-  for (let i = 3; i < words.length; i += 4) {
-    const first = words[Math.max(0, i - 3)];
-    const last = words[i];
+  for (let i = 0; i < words.length; i += 2) {
+    const first = words[i];
+    const last = words[Math.min(i + 1, words.length - 1)];
     const endAt = last.index + last[0].length;
     const chunk = clean.slice(first.index, endAt);
-    const nearby = clean.slice(Math.max(0, first.index - 24), Math.min(clean.length, endAt + 24));
-    const combined = chunk + ' ' + String(incomingText || '').slice(0, 1200);
-    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(combined))
-      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(combined))
-      || AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(nearby))
-      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(nearby));
+    const nearby = clean.slice(Math.max(0, first.index - 18), Math.min(clean.length, endAt + 18));
+    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(chunk))
+      || AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(nearby));
+    // If no words clearly match a meaning, don't insert a random/unrelated emoji.
     if (!rule) continue;
     let available = rule.emojis.filter(emoji => !selected.has(emoji) && !autoReplyRecentEmojis.includes(emoji));
     if (!available.length) available = rule.emojis.filter(emoji => !selected.has(emoji));
@@ -405,35 +406,13 @@ function addContextualAutoReplyEmoji(reply, incomingText) {
     selected.add(emoji);
     autoReplyRecentEmojis.push(emoji);
     if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
-    const tail = clean.slice(endAt);
-    const punctuation = tail.match(/^[,.;:!?।॥…]+/u)?.[0] || '';
+    const punctuation = clean.slice(endAt).match(/^[,.;:!?।॥…]+/u)?.[0] || '';
     insertions.push({ at: endAt + punctuation.length, emoji });
   }
-
-  // Short replies still get one relevant emoji, so emojis remain part of the style.
-  if (!insertions.length) {
-    const combined = clean + ' ' + String(incomingText || '').slice(0, 1200);
-    const rule = AUTO_REPLY_EMOJI_RULES.find(item => item.pattern.test(combined))
-      || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(combined));
-    if (rule) {
-      const available = rule.emojis.filter(emoji => !autoReplyRecentEmojis.includes(emoji));
-      const pool = available.length ? available : rule.emojis;
-      if (pool.length) {
-        const emoji = pool[Math.floor(Math.random() * pool.length)];
-        autoReplyRecentEmojis.push(emoji);
-        if (autoReplyRecentEmojis.length > 60) autoReplyRecentEmojis.shift();
-        return clean + ' ' + emoji;
-      }
-    }
-  }
-
   let result = clean;
-  for (const item of insertions.reverse()) {
-    result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
-  }
+  for (const item of insertions.reverse()) result = result.slice(0, item.at) + ' ' + item.emoji + result.slice(item.at);
   return result;
 }
-
 // Apply one distinct, context-matched emoji after each one/two-word group.
 // If a phrase has no category keyword, use a small set of conversational/context
 // cues rather than silently leaving that word group without an emoji.
