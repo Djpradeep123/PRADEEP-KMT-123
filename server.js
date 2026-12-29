@@ -1283,7 +1283,7 @@ app.post('/api/media/upload',(req,res)=>{
         if(seen.has(hash)){duplicates++;continue;} seen.add(hash);
         const ext=path.extname(file.originalname).toLowerCase().slice(0,8)|| (file.mimetype.startsWith('video/')?'.mp4':'.jpg');
         const filename=hash+ext;fs.writeFileSync(path.join(MEDIA_DIR,filename),buffer);
-        mediaLibrary.push({id:crypto.randomUUID(),hash,filename,kind:file.mimetype.startsWith('video/')?'video':'image',mime:file.mimetype,status:'queued',sentGroups:[],addedAt:new Date().toISOString()});added++;
+        mediaLibrary.push({id:crypto.randomUUID(),hash,filename,kind:file.mimetype.startsWith('video/')?'video':'image',mime:file.mimetype,watermarkChoice:['global','custom','none'].includes(String(req.body?.watermarkChoice||'global'))?String(req.body.watermarkChoice||'global'):'global',customWatermark:String(req.body?.customWatermark||'').slice(0,240),status:'queued',sentGroups:[],addedAt:new Date().toISOString()});added++;
       }
       writeJsonArray(MEDIA_INDEX_FILE,mediaLibrary);
       res.json({ok:true,added,duplicates,total:mediaLibrary.length,photos:mediaLibrary.filter(x=>x.kind==='image').length,videos:mediaLibrary.filter(x=>x.kind==='video').length});
@@ -1446,7 +1446,8 @@ async function runMediaPostingCycle(){
   // Keep the saved watermark byte-for-byte when L Font is OFF (legacy behavior).
   // When L Font is ON, its selected font/format is the exclusive active style,
   // so apply it to Media captions too instead of bypassing the L Font pipeline.
-  const rawWatermark=String(settings.watermark||'');
+  const watermarkChoice=String(item.watermarkChoice||'global');
+  const rawWatermark=watermarkChoice==='none'?'':watermarkChoice==='custom'?String(item.customWatermark||''):String(settings.watermark||'');
   const caption=rawWatermark;
   const payload=item.kind==='video'?{video:buffer,mimetype:item.mime,caption}:{image:buffer,mimetype:item.mime,caption};
   const done=await sendQueueItemToGroups(item,payload,groups,'media');
