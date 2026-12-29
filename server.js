@@ -1822,7 +1822,7 @@ app.patch('/api/modes/:mode', (req, res) => {
 });
 
 app.put('/api/watermark', (req, res) => {
-  const value = String(req.body?.text || '').trim().slice(0, 240);
+  const value = String(req.body?.text ?? '').slice(0, 2000);
   settings.watermark = value;
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
