@@ -1441,37 +1441,54 @@ async function runFbaPostingCycle() {
   if (!groups.length) return;
   fbaPostingBusy = true;
   try {
-    const raw = await generateFbaContent();
-    const styled = applyPostingStyle(applyAiEmojiCadence(raw), settings.postFormat);
+    // Persist the current broadcast until every selected group has been attempted.
+    // A temporary send failure therefore cannot silently skip a group or replace the item.
+    const queueFile = path.join(DATA_DIR, 'fba-queue.json');
+    let queue = readJsonArray(queueFile);
+    let job = queue[0];
+    if (!job) {
+      const raw = await generateFbaContent();
+      job = { id: crypto.randomUUID(), text: raw, sentGroups: [], createdAt: new Date().toISOString() };
+      queue = [job];
+      writeJsonArray(queueFile, queue);
+    }
+    job.sentGroups = Array.isArray(job.sentGroups) ? job.sentGroups : [];
+    const styled = applyPostingStyle(applyAiEmojiCadence(job.text), settings.postFormat);
     const messageText = composePostingCaption(styled, settings.watermark);
-    const completed = [];
+    let failed = false;
     for (const groupId of groups) {
+      if (job.sentGroups.includes(groupId)) continue;
       if (!settings.modes.fba || !waStatus.connected || !waSocket) break;
       try {
         const sent = await sendWhatsAppMessage(waSocket, groupId, { text: messageText });
         if (!sent?.key?.id) throw new Error('WhatsApp did not confirm the send to ' + groupId);
-        completed.push(groupId);
+        job.sentGroups.push(groupId);
+        writeJsonArray(queueFile, queue);
         waHealth.sendSuccess++;
         waHealth.lastActivity = new Date().toISOString();
       } catch (error) {
+        failed = true;
         waHealth.sendErrors++;
-        console.error('[FBA] Send failed for selected group:', error.message);
+        console.error('[FBA] Send failed for selected group; keeping item for retry:', error.message);
       }
     }
-    if (completed.length) {
-      fbaRecent.push({ text: raw, sentAt: new Date().toISOString(), sentGroups: completed });
+    const allSelectedAttempted = groups.every(id => job.sentGroups.includes(id));
+    if (allSelectedAttempted) {
+      fbaRecent.push({ text: job.text, sentAt: new Date().toISOString(), sentGroups: [...job.sentGroups] });
       if (fbaRecent.length > 100) fbaRecent = fbaRecent.slice(-100);
       writeJsonArray(FBA_RECENT_FILE, fbaRecent);
-      addBotEvent('FBA POSTED', 'AI text delivered to ' + completed.length + ' selected group(s).');
+      queue = queue.filter(item => item.id !== job.id);
+      writeJsonArray(queueFile, queue);
+      addBotEvent('FBA POSTED', 'AI text delivered to all selected groups.');
+      if (settings.modes.fba) await sleep(Math.max(1, Math.min(30, Number(settings.fbaGapSeconds) || 10)) * 1000);
+    } else if (!failed && settings.modes.fba) {
+      await sleep(3000);
     }
-    if (completed.length !== groups.length) console.warn('[FBA] Partial cycle: ' + completed.length + '/' + groups.length + ' groups received the post.');
-    if (settings.modes.fba) await sleep(Math.max(1, Math.min(30, Number(settings.fbaGapSeconds) || 10)) * 1000);
   } catch (error) {
-    console.error('[FBA] Cycle failed; no empty/invalid post was sent:', error.message);
+    console.error('[FBA] Cycle failed; current item is retained when generated:', error.message);
     if (error.missingGeminiKey || error.allGeminiKeysExhausted) stopPostingMode('fba', 'Gemini API key उपलब्ध नहीं है या quota समाप्त है। API Manager ठीक करके FBA फिर चालू करें।');
   } finally { fbaPostingBusy = false; }
 }
-
 async function runFunPostingCycle(){
  if(funPostingBusy||!settings.modes.fun||!waStatus.connected||!waSocket)return;
  const groups=Array.isArray(settings.postingGroups)?settings.postingGroups:[];
