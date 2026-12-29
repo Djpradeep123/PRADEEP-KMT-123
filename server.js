@@ -400,7 +400,7 @@ const EMOJI_FALLBACK_RULES = [
   { pattern: /(?:\b(?:no|nahi|nahin|stop)\b|नहीं|मत|रुको)/iu, emojis: ['🚫','🙅','✋','⛔'] },
   { pattern: /(?:\b(?:time|waqt|samay)\b|वक्त|समय|आज|कल|सुबह|शाम|रात)/iu, emojis: ['⏰','🕰️','🌅','🌙'] },
   { pattern: /(?:\b(?:idea|soch|vichar|plan)\b|ख्याल|विचार|सोच|योजना)/iu, emojis: ['💡','🧠','🗒️','🧩'] },
-  { pattern: /(?:\b(?:good|great|nice|accha|achha|badhiya|beautiful|sundar|khubsurat)\b|शानदार|अच्छा|बेहतरीन|बढ़िया|सुंदर|खूबसूरत)/iu, emojis: ['🌟','👏','✨','🏵️'] }
+  { pattern: /(?:\b(?:good|great|nice|accha|achha|badhiya|beautiful|sundar|khubsurat|bilkul|sahi)\b|शानदार|अच्छा|बेहतरीन|बढ़िया|सुंदर|खूबसूरत|बिल्कुल|सही)/iu, emojis: ['🌟','👏','✨','🏵️'] }
 ];
 const EMOJI_NEUTRAL_CONTEXT = ['💬','🗨️','💭','📝','📍','🔖','🪄','🧩','🔆','🪷','🪁','🧿','🪶','🎯','🪞','🧵','🪐','🛎️','🗝️','🪄','📎','🧷','🫧','🌀'];
 function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis) {
