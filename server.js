@@ -1446,19 +1446,34 @@ async function generateFbaContent() {
   if (!activeGemini) { const error = new Error('FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।'); error.missingGeminiKey = true; throw error; }
   const language = ['Hindi','Hinglish','English'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
   const languageRule = language === 'Hindi' ? 'Write only natural Hindi in Devanagari.' : language === 'Hinglish' ? 'Write natural Hinglish using Roman Hindi mixed with English. Do not use Devanagari.' : 'Write only natural English.';
-  const recent = fbaRecent.slice(-30).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 500)).join('\n');
+  // Check the full retained history, not just the prompt's short recent sample.
+  const recentItems = fbaRecent.slice(-100);
+  const recent = recentItems.slice(-40).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 350)).join('\n');
+  const recentKeys = new Set(recentItems.map(item => normalizeFbaText(item.text)).filter(Boolean));
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
-  const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\\n' + (recent || 'None') + '\\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
-  const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.9,maxOutputTokens:280}}, 'FBA Shayari / joke generation');
-  const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
-  if (!raw || raw.length < 12 || raw.length > 500 || raw.split(/\r?\n/).filter(line => line.trim()).length > 4) throw new Error('FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
-  if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
-  if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
-  const key = normalizeFbaText(raw);
-  if (fbaRecent.some(item => normalizeFbaText(item.text) === key)) throw new Error('FBA duplicate content detected; generation will retry.');
-  return {text:raw,contentType};
+  let lastDuplicate = '';
+  // A duplicate is a generation-quality failure, not a reason to retry the same item forever.
+  // Make a small number of fresh attempts with stronger novelty guidance before returning control.
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected as a duplicate. Create a completely different idea, setup, imagery, wording and punchline; do not paraphrase it: ' + lastDuplicate : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+    const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
+    const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
+    if (!raw || raw.length < 12 || raw.length > 500 || raw.split(/\r?\n/).filter(line => line.trim()).length > 4) throw new Error('FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
+    if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
+    if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
+    const key = normalizeFbaText(raw);
+    if (!key || recentKeys.has(key)) {
+      lastDuplicate = raw.slice(0, 300);
+      console.warn('[FBA] Duplicate generation rejected; requesting fresh content (attempt ' + attempt + '/4).');
+      continue;
+    }
+    return {text:raw,contentType};
+  }
+  const error = new Error('FBA Gemini ने 4 कोशिशों के बाद भी नया Content नहीं बनाया; अगली cycle में fresh generation होगी।');
+  error.fbaDuplicateExhausted = true;
+  throw error;
 }
 async function runFbaPostingCycle() {
   if (fbaPostingBusy || !settings.modes.fba || !waStatus.connected || !waSocket) return;
