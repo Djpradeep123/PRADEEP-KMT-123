@@ -1117,10 +1117,10 @@ app.post('/api/fun/texts',(req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const type=['shayari','jokes'].includes(String(req.body?.type||''))?String(req.body.type):'mixed';
   const clean=incoming.map(x=>String(x||'').trim()).filter(Boolean).slice(0,5000);
-  const known=new Set(funTexts.map(x=>String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim()));
-  let added=0,duplicates=0;
-  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;continue;}known.add(key);funTexts.push({id:crypto.randomUUID(),text,type,status:'pending',addedAt:new Date().toISOString()});added++;}
-  writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
+  const known=new Map(funTexts.map(x=>[String(x.text||'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim(),x]));
+  let added=0,duplicates=0,reclassified=0;
+  for(const text of clean){const key=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();if(known.has(key)){duplicates++;const existing=known.get(key);if(type!=='mixed'&&(!existing.type||existing.type==='mixed')){existing.type=type;reclassified++;}continue;}const item={id:crypto.randomUUID(),text,type,status:'pending',addedAt:new Date().toISOString()};known.set(key,item);funTexts.push(item);added++;}
+  writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,added,duplicates,reclassified,total:funTexts.length,pending:funTexts.filter(x=>x.status!=='posted').length});
 });
 app.delete('/api/fun/texts',(_req,res)=>{const removed=funTexts.length;funTexts=[];writeJsonArray(FUN_TEXT_FILE,funTexts);res.json({ok:true,removed,total:0,pending:0});});
 
