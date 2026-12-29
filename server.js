@@ -825,18 +825,24 @@ async function handleAutoReplyMessage(sock, message) {
   const hasImage = !!body.imageMessage;
   const hasVideo = !!body.videoMessage;
   if (!text && !hasImage && !hasVideo) return;
-  if (!key.id || autoReplySeen.has(key.id)) return;
-  // Keep a bounded FIFO de-duplication window. Clearing the whole set at
-  // capacity would make recently processed message IDs eligible again.
-  if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
-  autoReplySeen.add(key.id);
+  // Message IDs are scoped to a group: the same ID in another group must not
+  // suppress a valid content reply there.
+  const seenKey = groupId + ':' + key.id;
+  if (!key.id || autoReplySeen.has(seenKey)) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
   if (autoReplyInFlight.has(cooldownKey)) {
     addBotEvent('REPLY SKIPPED', 'Another reply for this sender is already being processed.');
     return;
   }
-  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) return;
+  // Do not mark a message as processed until it passes the in-flight and
+  // cooldown gates; otherwise a temporary gate permanently consumes its ID.
+  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) {
+    addBotEvent('REPLY COOLDOWN', 'Message was not marked processed because the sender cooldown is active.');
+    return;
+  }
+  if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
+  autoReplySeen.add(seenKey);
   autoReplyInFlight.add(cooldownKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
