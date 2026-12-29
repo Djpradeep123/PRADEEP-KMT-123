@@ -823,6 +823,10 @@ async function handleAutoReplyMessage(sock, message) {
   const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
   const repliedToBot = hasReplyContext && await jidMatchesBot(quotedSenderJid);
   const directed = mentioned || repliedToBot;
+  // Strict opt-in: Auto Reply must never join ordinary group conversations or
+  // standalone posts. Continue only when this account is explicitly mentioned
+  // or the incoming message is a direct reply to this account.
+  if (!directed) return;
   const repliedToOtherMember = hasReplyContext && !directed;
   // Do not discard a message only because it quotes another member.
   // The message's own text/caption is classified below; personal back-and-forth is still skipped by the AI.
