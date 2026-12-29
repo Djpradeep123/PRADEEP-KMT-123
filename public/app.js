@@ -18,7 +18,7 @@ async function loadPostingGap() {
 }
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management',pairing:'Pairing','bot-control':'Bot Control Center'};
+const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',fba:'FBA Automation',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management',pairing:'Pairing','bot-control':'Bot Control Center'};
 
 
 function showConfirm({title='Please confirm',message='Are you sure?',confirmText='Continue',danger=false,icon='?'}={}) {
@@ -93,7 +93,9 @@ async function loadSettings() {
     $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 100;
     $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 100) + '%';
     updateApiHealth(data);
-    window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [] };
+    window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [], fbaGroups: data.fbaGroups || [] };
+    if($('#fba-gap')) $('#fba-gap').value = data.fbaGapSeconds ?? 10;
+    if($('#fba-gap-value')) $('#fba-gap-value').textContent = (data.fbaGapSeconds ?? 10) + ' sec';
     $('#home-posting-groups').textContent = window.savedGroupSettings.postingGroups.length;
     $('#home-reply-groups').textContent = window.savedGroupSettings.autoReplyGroups.length;
     
@@ -255,7 +257,7 @@ async function syncPostingModes(){
  try{
   const response=await fetch('/api/modes/state',{cache:'no-store'});if(!response.ok)return;
   const data=await response.json();
-  for(const mode of ['manual','ai','content','media','fun']){
+  for(const mode of ['manual','ai','content','media','fun','fba']){
    const enabled=!!data.modes?.[mode],input=document.querySelector('[data-mode="'+mode+'"]');
    if(input)input.checked=enabled;
    updateModeStatus(mode,enabled);
@@ -479,10 +481,12 @@ function renderOneGroupList(target, selected) {
   }
 }
 function renderSavedGroups(){
- const saved=window.savedGroupSettings||{postingGroups:[],autoReplyGroups:[]};
+ const saved=window.savedGroupSettings||{postingGroups:[],autoReplyGroups:[],fbaGroups:[]};
  if(!Array.isArray(window.cachedGroups)||!window.cachedGroups.length)return;
  renderOneGroupList('posting-group-list',saved.postingGroups);
  renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
+    renderOneGroupList('fba-group-list',saved.fbaGroups||[]);
+ renderOneGroupList('fba-group-list',saved.fbaGroups||[]);
  $('#posting-groups-note').textContent=saved.postingGroups.length+' selected groups restored · Load Groups only for new groups.';
  $('#reply-groups-note').textContent=saved.autoReplyGroups.length+' selected groups restored · Load Groups only for new groups.';
 }
@@ -491,7 +495,7 @@ async function restoreSavedGroups(){
   const r=await fetch('/api/groups/saved',{cache:'no-store'});if(!r.ok)throw new Error('Could not restore saved groups');
   const d=await r.json();
   window.cachedGroups=Array.isArray(d.groups)?d.groups:[];availableGroups=window.cachedGroups;
-  window.savedGroupSettings={postingGroups:Array.isArray(d.postingGroups)?d.postingGroups:[],autoReplyGroups:Array.isArray(d.autoReplyGroups)?d.autoReplyGroups:[]};
+  window.savedGroupSettings={postingGroups:Array.isArray(d.postingGroups)?d.postingGroups:[],autoReplyGroups:Array.isArray(d.autoReplyGroups)?d.autoReplyGroups:[],fbaGroups:Array.isArray(d.fbaGroups)?d.fbaGroups:[]};
   renderSavedGroups();
   if(!window.cachedGroups.length){
    for(let attempt=0;attempt<8;attempt++){
@@ -520,7 +524,7 @@ async function loadGroupsFor(target, noteId) {
     if (!r.ok) throw new Error(data.error || 'Could not load groups');
     availableGroups = data.groups || [];
     window.cachedGroups=availableGroups;
-    const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[]};
+    const saved = window.savedGroupSettings || {postingGroups:[],autoReplyGroups:[],fbaGroups:[]};
     renderOneGroupList('posting-group-list',saved.postingGroups);
     renderOneGroupList('autoreply-group-list',saved.autoReplyGroups);
     $('#' + noteId).textContent = (data.liveCount??availableGroups.length)+' live groups checked · '+availableGroups.length+' saved/available groups.';
@@ -538,6 +542,22 @@ $('#save-auto-reply-settings').addEventListener('click', async () => {
     note.textContent = percentage === 0 ? 'Saved. Automatic replies are disabled by percentage.' : 'Saved. Percentage applies only after the AI eligibility filter.';
   } catch (e) { note.textContent = e.message; }
 });
+
+async function saveFbaSettings(){
+ const gap=Number($('#fba-gap').value);
+ const groups=$$('#fba-group-list input[type="checkbox"]:checked').map(input=>input.value);
+ const note=$('#fba-settings-note');note.textContent='Saving FBA settings…';
+ try{
+  const response=await fetch('/api/fba-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({gapSeconds:gap,groups})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save FBA settings.');
+  window.savedGroupSettings={...(window.savedGroupSettings||{}),fbaGroups:data.groups};
+  note.textContent='Saved · '+data.groups.length+' groups · '+data.gapSeconds+' sec gap';showToast('FBA settings saved.');
+ }catch(error){note.textContent=error.message;showToast(error.message,'error');}
+}
+$('#fba-gap')?.addEventListener('input',event=>{$('#fba-gap-value').textContent=event.target.value+' sec';});
+$('#save-fba-settings')?.addEventListener('click',saveFbaSettings);
+$('#load-fba-groups')?.addEventListener('click',()=>loadGroupsFor('fba-group-list','fba-settings-note'));
+
 $('#load-posting-groups').addEventListener('click', () => loadGroupsFor('posting-group-list','posting-groups-note'));
 $('#load-reply-groups').addEventListener('click', () => loadGroupsFor('autoreply-group-list','reply-groups-note'));
 async function saveGroupSelection(kind) {
