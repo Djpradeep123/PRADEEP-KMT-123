@@ -1890,7 +1890,7 @@ function validatePostingMode(mode) {
     return null;
   }
   if (mode === 'content') {
-    if (!contentLibrary.length return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
+    if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
     if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
     if (!contentLibrary.some(item => ['pending','ready','sending','error','no-text'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
     return null;
