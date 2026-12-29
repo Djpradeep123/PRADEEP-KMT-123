@@ -241,19 +241,14 @@ body.modal-open{overflow:hidden}
 }
 
 
-/* Fun is a full-width control card directly below Posting Gap. */
-.fun-home-card{grid-column:1/-1;display:flex;flex-direction:column;align-items:stretch;gap:7px}
-.fun-home-card .home-tool-top{flex-wrap:wrap}
-.fun-home-card .switch-row{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
-.fun-home-card .secondary-button{align-self:flex-start;margin-top:4px}
-@media(max-width:600px){.fun-home-card{grid-column:1/-1;padding:13px 14px}.fun-home-card h3{font-size:16px}.fun-home-card p{font-size:11px;min-height:0}}
-
-/* Compact, clean Fun overview card. */
-.fun-home-card{grid-column:1/-1;gap:5px;padding:12px 15px!important;min-height:0!important}
-.fun-home-card .home-tool-top{margin:0;gap:7px}
-.fun-home-card h3{margin:2px 0 5px;font-size:17px;line-height:1.2}
-.fun-home-card .switch-row{margin:0;padding:7px 0 0;border-top:1px solid var(--line)}
-.fun-home-card .secondary-button{margin:2px 0 0;padding:8px 12px;min-height:34px}
+/* Fun overview card matches the compact FBA card. */
+.fun-home-card{grid-column:auto;display:block;gap:0;padding:14px!important;min-height:0!important}
+.fun-home-card .home-tool-top{margin:0;gap:8px;flex-wrap:wrap}
+.fun-home-card h3{margin:9px 0 2px;font-size:14px;line-height:1.2}
+.fun-home-card .switch-row{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.fun-home-card p{font-size:10px;line-height:1.35;min-height:25px}
+.fun-home-card .secondary-button{margin:0;padding:7px 10px;font-size:10px;min-height:0}
+@media(max-width:600px){.fun-home-card{grid-column:auto;padding:10px!important;border-radius:13px}.fun-home-card h3{font-size:12px;margin:7px 0 2px}.fun-home-card .switch-row{margin-top:9px;padding-top:8px}.fun-home-card p{font-size:9px;min-height:25px}}
 
 .wa-health-card{grid-column:1/-1;margin-top:8px}
 .health-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0}
