@@ -743,7 +743,15 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
 // Keep outgoing WhatsApp text and captions on one continuous line.
 // Existing newline characters are converted to spaces; no automatic wrapping.
 function wrapWhatsAppText(value) {
-  return String(value ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ').replace(/[ \t]+/g, ' ').trim();
+  // Preserve intentional caption structure (especially the blank line before
+  // the dashboard watermark). Normalize spaces inside each line only.
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function wrapWhatsAppOutboundContent(args) {
