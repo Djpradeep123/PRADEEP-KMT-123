@@ -691,6 +691,62 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
   }
   throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
 }
+// Wrap every outgoing WhatsApp text/caption at word boundaries so long
+// captions remain readable in ALL modes (manual, AI, fun, Auto Reply, etc.).
+function wrapWhatsAppText(value, maxLineGraphemes = 34) {
+  const input = String(value ?? '').replace(/\r\n?/g, '\n');
+  if (!input) return input;
+  const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+  const graphemeLength = text => segmenter
+    ? [...segmenter.segment(text)].length
+    : Array.from(text).length;
+
+  return input.split('\n').map(paragraph => {
+    const trimmed = paragraph.trim();
+    if (!trimmed) return '';
+    const words = trimmed.split(/\s+/u);
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      if (!line) {
+        line = word;
+        continue;
+      }
+      const candidate = line + ' ' + word;
+      if (graphemeLength(candidate) <= maxLineGraphemes) {
+        line = candidate;
+      } else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+    return lines.join('\n');
+  }).join('\n');
+}
+
+function wrapWhatsAppOutboundContent(args) {
+  if (!Array.isArray(args) || !args[1] || typeof args[1] !== 'object' || Array.isArray(args[1])) return args;
+  const content = args[1];
+  let changed = false;
+  const nextContent = { ...content };
+  for (const field of ['text', 'caption']) {
+    if (typeof nextContent[field] === 'string' && nextContent[field]) {
+      const wrapped = wrapWhatsAppText(nextContent[field]);
+      if (wrapped !== nextContent[field]) {
+        nextContent[field] = wrapped;
+        changed = true;
+      }
+    }
+  }
+  if (!changed) return args;
+  const nextArgs = [...args];
+  nextArgs[1] = nextContent;
+  return nextArgs;
+}
+
 // Serialize all outbound WhatsApp messages and keep a conservative minimum gap.
 let outgoingWhatsAppQueue = Promise.resolve();
 let lastWhatsAppSendAt = 0;
@@ -704,7 +760,8 @@ function sendWhatsAppMessage(sock, ...args) {
     }
     // Count failed attempts too, so a failing send cannot trigger a rapid retry loop.
     lastWhatsAppSendAt = Date.now();
-    const result = await sock.sendMessage(...args);
+    const safeArgs = wrapWhatsAppOutboundContent(args);
+    const result = await sock.sendMessage(...safeArgs);
     return result;
   });
   outgoingWhatsAppQueue = task.catch(() => {});
