@@ -444,12 +444,10 @@ function addMeaningMatchedEmojiCadence(value, incomingText, rules, recentEmojis)
     const context = chunk + ' ' + nearby; // Match each emoji to its own words, not the whole incoming message.
     const rule = rules.find(item => item.pattern.test(chunk))
       || EMOJI_FALLBACK_RULES.find(item => item.pattern.test(chunk));
-    const source = rule ? rule.emojis : EMOJI_NEUTRAL_CONTEXT;
+    const source = rule ? rule.emojis : []; // Never inject unrelated decorative emojis when no semantic match exists.
     let available = source.filter(emoji => !selected.has(emoji) && !recentEmojis.includes(emoji));
     if (!available.length) available = source.filter(emoji => !selected.has(emoji));
-    if (!available.length) available = EMOJI_NEUTRAL_CONTEXT.filter(emoji => !selected.has(emoji));
-    if (!available.length) available = ['💬','💭','📝','📌','🔎','🧩','🪷','🫧'].filter(emoji => !selected.has(emoji));
-    if (!available.length) break;
+    if (!available.length) continue;
     const emoji = available[Math.floor(Math.random() * available.length)];
     selected.add(emoji);
     recentEmojis.push(emoji);
@@ -1450,7 +1448,7 @@ async function runFbaPostingCycle() {
       writeJsonArray(queueFile, queue);
     }
     job.sentGroups = Array.isArray(job.sentGroups) ? job.sentGroups : [];
-    const styled = applyPostingStyle(applyAiEmojiCadence(job.text), settings.postFormat);
+    const styled = applyPostingStyle(job.text, settings.postFormat); // Preserve Gemini's own topic-matched FBA emojis; no generic post-processor.
     const messageText = composePostingCaption(styled, settings.fbaWatermarkEnabled ? settings.watermark : '');
     let failed = false;
     for (const groupId of groups) {
