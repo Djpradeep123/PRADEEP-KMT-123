@@ -1622,7 +1622,7 @@ async function runFbaPostingCycle() {
     // formatter intentionally collapses whitespace, so never apply it to FBA posts.
     const fbaFormat = String(settings.postFormat || '').trim().toUpperCase();
     const styled = fbaFormat === 'N'
-      ? String(job.text ?? '').replace(/\\r\\n?/g, '\\n').trim()
+      ? String(job.text ?? '').replace(/\r\n?/g, '\n').trim()
       : applyPostingStyle(job.text, settings.postFormat); // Preserve Gemini's own topic-matched FBA emojis.
     const messageText = composePostingCaption(styled, settings.fbaWatermarkEnabled ? settings.watermark : '');
     let failed = false;
