@@ -1128,12 +1128,12 @@ async function handleAutoReplyMessage(sock, message) {
     // The server adds the sender name exactly once. Remove a repeated leading
     // copy from the AI response before styling and sending.
     let cleanReply = String(rawReply || '').trim();
-    const plainSenderName = String(senderName || '').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    const plainSenderName = String(senderName || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (plainSenderName) {
       const nameLength = plainSenderName.length;
       for (let pass = 0; pass < 3; pass++) {
         if (cleanReply.slice(0, nameLength).toLocaleLowerCase() !== plainSenderName.toLocaleLowerCase()) break;
-        cleanReply = cleanReply.slice(nameLength).replace(/^\\s*(?:जी|ji)?\\s*[,，:：—-]?\\s*/iu, '').trim();
+        cleanReply = cleanReply.slice(nameLength).replace(/^\s*(?:जी|ji)?\s*[,，:：—-]?\s*/iu, '').trim();
       }
     }
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
