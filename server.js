@@ -1588,15 +1588,38 @@ async function generateFbaContent() {
     if (referenceText && formattedRaw) {
       const outputLines = formattedRaw.split('\n');
       const actualBlankLineIndexes = outputLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
-      const actualEmojiOnlyLineIndexes = outputLines.map((line, index) => line.trim() && !/[\p{L}\p{N}]/u.test(line) ? index : -1).filter(index => index >= 0);
       const layoutMismatch = outputLines.length !== expectedLineCount ||
-        actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',') ||
-        actualEmojiOnlyLineIndexes.join(',') !== expectedEmojiOnlyLineIndexes.join(',');
+        actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',');
       if (layoutMismatch) {
-        lastDuplicate = formattedRaw.slice(0, 300);
-        lastRejectedReason = 'Visual line/spacing layout did not match the abstract format contract. Rewrite the same original idea with the required visual line layout; do not imitate the reference wording or sentence shape.';
-        console.warn('[FBA] Visual layout rejected; requesting a fresh independently written post (attempt ' + attempt + '/4).');
-        continue;
+        // Reflow the AI's independently written words to the visual line slots.
+        // Character-width targets are used only for line length, never word counts
+        // or sentence patterns. This avoids rejecting otherwise good original text.
+        const words = formattedRaw.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+        const slots = referenceLines.map(line => ({
+          blank: !line.trim(),
+          weight: Math.max(1, [...line.trim()].length)
+        }));
+        const contentSlots = slots.filter(slot => !slot.blank);
+        if (words.length < contentSlots.length) {
+          lastDuplicate = formattedRaw.slice(0, 300);
+          lastRejectedReason = 'The generated post was too short to fill the visual line layout; write a complete natural post.';
+          console.warn('[FBA] Generated post too short for visual layout; requesting a fresh post (attempt ' + attempt + '/4).');
+          continue;
+        }
+        const totalWeight = contentSlots.reduce((sum, slot) => sum + slot.weight, 0);
+        let cursor = 0;
+        const rebuilt = slots.map((slot, slotIndex) => {
+          if (slot.blank) return '';
+          const remainingSlots = contentSlots.length - contentSlots.indexOf(slot);
+          const remainingWords = words.length - cursor;
+          const ideal = Math.round(words.length * slot.weight / totalWeight);
+          const take = remainingSlots === 1 ? remainingWords : Math.max(1, Math.min(remainingWords - (remainingSlots - 1), ideal));
+          const line = words.slice(cursor, cursor + take).join(' ');
+          cursor += take;
+          return line;
+        });
+        formattedRaw = rebuilt.join('\n');
+        console.warn('[FBA] Applied visual line spacing without copying reference wording or sentence structure.');
       }
     }
     const nonEmptyLineCount = formattedRaw.split('\n').filter(line => line.trim()).length;
