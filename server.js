@@ -583,12 +583,9 @@ function isLikelyShareableContentPost(text, media = null) {
   if (!value) return !!(media?.data && media?.mimeType);
   if (isClearlyPersonalChatMessage(value)) return false;
   const words = value.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
-  const hasEmoji = /\p{Extended_Pictographic}/u.test(value);
-  const hasMultipleLines = /\r?\n/.test(value);
-  const hasQuotePunctuation = /[.!?।॥…:]/u.test(value);
-  // Short but clearly expressive captions/quotes should also get a safe re-check.
-  if (words.length >= 3 && (hasEmoji || hasMultipleLines || hasQuotePunctuation)) return true;
-  return words.length >= 5;
+  // Short standalone quotes, Shayari, captions and decorative/romanized posts
+  // must still receive a content re-check instead of being lost to a word limit.
+  return words.length >= 1;
 }
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
@@ -928,18 +925,12 @@ async function handleAutoReplyMessage(sock, message) {
   if (!key.id || autoReplySeen.has(seenKey)) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  // Direct mentions/replies are tracked per message so two separate messages
-  // from the same member are not dropped while the first AI response is running.
-  // Standalone content keeps the existing per-sender in-flight protection.
-  const inFlightKey = directed ? seenKey : cooldownKey;
+  // Deduplicate and track work per message, not per sender. Per-sender locks
+  // and cooldowns dropped valid later posts from the same member.
+  // Outbound replies remain paced by the independent Auto Reply send queue.
+  const inFlightKey = seenKey;
   if (autoReplyInFlight.has(inFlightKey)) {
     addBotEvent('REPLY SKIPPED', 'This message is already being processed.');
-    return;
-  }
-  // Keep the sender cooldown for unsolicited standalone content. Direct
-  // mentions/replies use the independent send queue's global pacing instead.
-  if (!directed && Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 10000) {
-    addBotEvent('REPLY COOLDOWN', 'Message was not marked processed because the sender cooldown is active.');
     return;
   }
   if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
