@@ -839,22 +839,27 @@ async function handleAutoReplyMessage(sock, message) {
     if (!wrapped || wrapped === body) break;
     body = wrapped;
   }
-  // Find contextInfo across supported message types, including wrapped/caption variants.
+  // Collect every contextInfo node across supported message wrappers and
+  // media/caption variants. Some WhatsApp message shapes carry mention metadata
+  // separately from quoted-reply metadata, so stopping at the first node can
+  // incorrectly classify a direct bot mention or a reply to the bot as ordinary.
   const contextQueue = [body];
   const visitedContextNodes = new Set();
-  let context = {};
-  while (contextQueue.length && visitedContextNodes.size < 80) {
+  const messageContexts = [];
+  while (contextQueue.length && visitedContextNodes.size < 120) {
     const node = contextQueue.shift();
     if (!node || typeof node !== 'object' || visitedContextNodes.has(node)) continue;
     visitedContextNodes.add(node);
     if (node.contextInfo && typeof node.contextInfo === 'object') {
-      context = node.contextInfo;
-      break;
+      messageContexts.push(node.contextInfo);
     }
     for (const value of Object.values(node)) {
       if (value && typeof value === 'object') contextQueue.push(value);
     }
   }
+  // Prefer the context carrying quoted-message metadata, while retaining all
+  // mention lists below. This keeps other-member thread exclusions intact.
+  const context = messageContexts.find(item => item.stanzaId || item.quotedMessage) || messageContexts[0] || {};
   const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   const botJids = [sock.user?.id, sock.user?.lid].filter(Boolean).map(String);
   const botIds = botJids.map(normalizeJid).filter(Boolean);
@@ -877,7 +882,9 @@ async function handleAutoReplyMessage(sock, message) {
     }
     return false;
   };
-  const mentionList = Array.isArray(context.mentionedJid) ? context.mentionedJid : [];
+  const mentionList = messageContexts.flatMap(item =>
+    Array.isArray(item.mentionedJid) ? item.mentionedJid : []
+  );
   let mentioned = false;
   for (const jid of mentionList) {
     if (await jidMatchesBot(jid)) { mentioned = true; break; }
@@ -888,6 +895,7 @@ async function handleAutoReplyMessage(sock, message) {
   // treat context.remoteJid as the quoted author: it normally identifies the group.
   const quotedSenderCandidates = [
     context.participant,
+    context.quotedMessage?.participant,
     context.quotedMessage?.key?.participant
   ].filter(Boolean);
   const quotedStanzaId = String(context.stanzaId || context.quotedMessage?.key?.id || '');
