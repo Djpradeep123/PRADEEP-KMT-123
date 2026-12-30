@@ -887,7 +887,11 @@ async function handleAutoReplyMessage(sock, message) {
     context.participant,
     context.quotedMessage?.key?.participant
   ].filter(Boolean);
-  let repliedToBot = hasReplyContext && context.quotedMessage?.key?.fromMe === true;
+  const quotedStanzaId = String(context.stanzaId || context.quotedMessage?.key?.id || '');
+  const quotedFbaPost = hasReplyContext && quotedStanzaId && fbaSentMessageIds.some(item =>
+    item && item.groupId === key.remoteJid && item.messageId === quotedStanzaId
+  );
+  let repliedToBot = hasReplyContext && (context.quotedMessage?.key?.fromMe === true || !!quotedFbaPost);
   if (hasReplyContext && !repliedToBot) {
     for (const jid of quotedSenderCandidates) {
       if (await jidMatchesBot(jid)) { repliedToBot = true; break; }
@@ -1484,6 +1488,10 @@ async function runAiPostingCycle(){
 let fbaPostingBusy = false;
 const FBA_RECENT_FILE = path.join(DATA_DIR, 'fba-recent.json');
 let fbaRecent = readJsonArray(FBA_RECENT_FILE);
+// Persist FBA outbound message IDs so replies to our own posts can be recognized
+// even when Baileys omits quotedMessage.key.fromMe / participant metadata.
+const FBA_SENT_MESSAGE_IDS_FILE = path.join(DATA_DIR, 'fba-sent-message-ids.json');
+let fbaSentMessageIds = readJsonArray(FBA_SENT_MESSAGE_IDS_FILE);
 function normalizeFbaText(value) {
   return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
 }
@@ -1579,6 +1587,9 @@ async function runFbaPostingCycle() {
       try {
         const sent = await sendWhatsAppMessage(waSocket, groupId, { text: messageText });
         if (!sent?.key?.id) throw new Error('WhatsApp did not confirm the send to ' + groupId);
+        fbaSentMessageIds.push({ groupId, messageId: String(sent.key.id), sentAt: new Date().toISOString() });
+        if (fbaSentMessageIds.length > 5000) fbaSentMessageIds = fbaSentMessageIds.slice(-5000);
+        writeJsonArray(FBA_SENT_MESSAGE_IDS_FILE, fbaSentMessageIds);
         job.sentGroups.push(groupId);
         writeJsonArray(queueFile, queue);
         waHealth.sendSuccess++;
