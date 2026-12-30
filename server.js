@@ -1129,21 +1129,20 @@ async function handleAutoReplyMessage(sock, message) {
     // copy from the AI response before styling and sending.
     let cleanReply = String(rawReply || '').trim();
     const plainSenderName = String(senderName || '').normalize('NFKC').trim();
-    const normalizeName = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(new RegExp('[' + '\p{M}' + '\p{P}' + '\p{S}' + '\s]+', 'gu'), '');
+    const normalizeName = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     if (plainSenderName) {
       const expectedName = normalizeName(plainSenderName);
-      // Remove a leading AI-generated copy of the sender name, including a
-      // decorative Unicode spelling and an optional Hindi/English honorific.
+      // Remove a leading AI-generated copy of the sender name, including decorative Unicode.
       for (let pass = 0; pass < 3 && expectedName; pass++) {
         let matchedLength = 0;
         for (let length = 1; length <= Math.min(cleanReply.length, 120); length++) {
-          const candidate = cleanReply.slice(0, length).replace(/^[*_~`]+|[*_~`]+$/g, '').replace(new RegExp('[' + '\s,，:：—-]*(?:जी|ji)?[' + '\s,，:：—-]*$', 'iu'), '').trim();
+          const candidate = cleanReply.slice(0, length).replace(/^[*_~`]+|[*_~`]+$/g, '').replace(/\s*(?:जी|ji)?\s*[,，:：—-]?\s*$/iu, '').trim();
           const normalized = normalizeName(candidate);
           if (normalized === expectedName) { matchedLength = length; break; }
           if (normalized.length > expectedName.length + 3) break;
         }
         if (!matchedLength) break;
-        cleanReply = cleanReply.slice(matchedLength).replace(new RegExp('^[' + '\s,，:：—-]*(?:जी|ji)?[' + '\s,，:：—-]*', 'iu'), '').trim();
+        cleanReply = cleanReply.slice(matchedLength).replace(/^\s*(?:जी|ji)?\s*[,，:：—-]?\s*/iu, '').trim();
       }
     }
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
