@@ -1559,7 +1559,7 @@ async function generateFbaContent() {
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
   const expectedLineCount = referenceLines.length;
   const expectedBlankLineIndexes = referenceLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
-  const referenceLineWordTargets = referenceLines.map(line => line.trim() ? line.trim().split(/\\s+/).filter(Boolean).length : 0);
+  const referenceLineWordTargets = referenceLines.map(line => line.trim() ? line.trim().split(/\s+/).filter(Boolean).length : 0);
   const referenceWordTarget = referenceLineWordTargets.reduce((sum, count) => sum + count, 0);
   const referenceWordCeiling = Math.max(referenceWordTarget, Math.ceil(referenceWordTarget * 1.35));
   const layoutValidationMessage = referenceText
@@ -1616,7 +1616,7 @@ async function generateFbaContent() {
       }
     }
     const nonEmptyLineCount = formattedRaw.split('\n').filter(line => line.trim()).length;
-    const formattedWordCount = formattedRaw.split(/\\s+/).filter(Boolean).length;
+    const formattedWordCount = formattedRaw.split(/\s+/).filter(Boolean).length;
     if (referenceText && formattedWordCount > referenceWordCeiling) {
       lastDuplicate = formattedRaw.slice(0, 300);
       lastRejectedReason = 'Too verbose for the reference: expected about ' + referenceWordTarget + ' words and maximum ' + referenceWordCeiling + ', received ' + formattedWordCount + '. Keep each line short and preserve one concise setup plus punchline.';
