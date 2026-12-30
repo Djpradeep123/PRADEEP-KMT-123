@@ -934,8 +934,13 @@ async function handleAutoReplyMessage(sock, message) {
     addBotEvent('REPLY SKIPPED', 'This message is already being processed.');
     return;
   }
-  if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
-  autoReplySeen.add(seenKey);
+  // Keep failed messages retryable if WhatsApp redelivers them after a
+  // transient provider/network/send error. The in-flight set still blocks
+  // concurrent duplicates; only completed decisions are added to seen.
+  const markAutoReplySeen = () => {
+    if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
+    autoReplySeen.add(seenKey);
+  };
   autoReplyInFlight.add(inFlightKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
@@ -990,12 +995,14 @@ async function handleAutoReplyMessage(sock, message) {
     }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; AI classified the message as personal, unclear, repetitive, or unsuitable content.');
+      markAutoReplySeen();
       return;
     }
     // Apply the configured percentage only after the message passes relevance/skip checks.
     const replyPercentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 100)));
     if (replyPercentage <= 0 || (replyPercentage < 100 && Math.random() * 100 >= replyPercentage)) {
       addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
+      markAutoReplySeen();
       return;
     }
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
@@ -1004,6 +1011,7 @@ async function handleAutoReplyMessage(sock, message) {
     const reply = applyAutoReplyStyle(emojiReadyReply);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
+    markAutoReplySeen();
     autoReplyRecentReplies.push(reply);
     if (autoReplyRecentReplies.length > 60) autoReplyRecentReplies.shift();
     autoReplyLastSent.set(cooldownKey, Date.now());
