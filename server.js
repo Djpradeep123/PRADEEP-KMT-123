@@ -1138,7 +1138,7 @@ async function handleAutoReplyMessage(sock, message) {
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
-    const namedReply = displaySenderName ? '*' + displaySenderName + ' जी*\n' + reply : reply;
+    const namedReply = displaySenderName ? '*' + displaySenderName + ' जी*, ' + reply : reply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: namedReply }, { quoted: message });
     markAutoReplySeen();
