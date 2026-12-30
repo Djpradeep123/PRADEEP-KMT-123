@@ -1054,7 +1054,14 @@ async function handleAutoReplyMessage(sock, message) {
   autoReplyInFlight.add(inFlightKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
-    const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
+    // Prefer the locally resolved WhatsApp contact label over pushName: pushName
+    // can be stale or abbreviated, while the contact record may contain the
+    // participant name shown in the group. Fall back to pushName only if absent.
+    const senderContact = sock.store?.contacts?.[sender] || {};
+    const senderNameCandidates = [senderContact.notify, senderContact.name, message.pushName]
+      .map(value => String(value || '').normalize('NFKC').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim())
+      .filter(value => value && !/^\\+?[0-9\\s().-]+$/.test(value));
+    const senderName = (senderNameCandidates[0] || '').slice(0, 80);
     let media = null;
     if (hasImage || hasVideo) {
       try {
