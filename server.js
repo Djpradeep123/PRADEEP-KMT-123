@@ -588,9 +588,7 @@ function isLikelyShareableContentPost(text, media = null) {
   const hasQuotePunctuation = /[.!?।॥…:]/u.test(value);
   // Short but clearly expressive captions/quotes should also get a safe re-check.
   if (words.length >= 3 && (hasEmoji || hasMultipleLines || hasQuotePunctuation)) return true;
-  // Short standalone captions/quotes are common group posts too. The known
-  // personal-chat fillers are filtered above; let the AI re-check 2+ word posts.
-  return words.length >= 2;
+  return words.length >= 5;
 }
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
@@ -917,12 +915,14 @@ async function handleAutoReplyMessage(sock, message) {
   if (!key.id || autoReplySeen.has(seenKey)) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  // Never discard a standalone content post merely because another message
-  // from the same member is being analyzed. Auto Reply has an independent send
-  // queue, so regular posting modes remain completely isolated.
-  // Keep a short cooldown only for direct mentions/replies to the bot.
-  if (directed && Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 5000) {
-    addBotEvent('REPLY COOLDOWN', 'Direct bot interaction held by the short sender cooldown.');
+  if (autoReplyInFlight.has(cooldownKey)) {
+    addBotEvent('REPLY SKIPPED', 'Another reply for this sender is already being processed.');
+    return;
+  }
+  // Do not mark a message as processed until it passes the in-flight and
+  // cooldown gates; otherwise a temporary gate permanently consumes its ID.
+  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) {
+    addBotEvent('REPLY COOLDOWN', 'Message was not marked processed because the sender cooldown is active.');
     return;
   }
   if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
