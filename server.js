@@ -822,6 +822,41 @@ function sendAutoReplyWhatsAppMessage(sock, ...args) {
   return task;
 }
 
+// Coalesce rapid consecutive posts from the same sender in the same group.
+const autoReplyBursts = new Map();
+const AUTO_REPLY_BURST_QUIET_MS = 3500;
+function scoreAutoReplyBurstCandidate(message) {
+  const body = message?.message || {};
+  const text = String(getIncomingMessageText(message, body) || '').trim();
+  const hasMedia = !!(body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage);
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
+  let score = Math.min(words.length, 35) + Math.min(text.length / 40, 8);
+  if (hasMedia) score += 5;
+  if (/[?？]/u.test(text)) score += 2;
+  if (/(शायरी|जोक|चुटकुला|हँसी|हंसी|सुविचार|विचार|कविता|shayari|joke|funny|quote|caption)/iu.test(text)) score += 3;
+  return score;
+}
+function queueAutoReplyMessage(sock, message) {
+  const key = message?.key || {};
+  if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us') || !key.participant) return;
+  const burstKey = key.remoteJid + ':' + key.participant;
+  let burst = autoReplyBursts.get(burstKey);
+  if (!burst) burst = { messages: [], timer: null, sock };
+  burst.sock = sock;
+  burst.messages.push({ message, score: scoreAutoReplyBurstCandidate(message) });
+  if (burst.messages.length > 20) burst.messages.shift();
+  if (burst.timer) clearTimeout(burst.timer);
+  burst.timer = setTimeout(() => {
+    autoReplyBursts.delete(burstKey);
+    const best = burst.messages.reduce((winner, item) => !winner || item.score > winner.score ? item : winner, null);
+    if (!best) return;
+    void handleAutoReplyMessage(burst.sock, best.message).catch(error => {
+      console.error('[Auto Reply] Burst handler failed:', error.message);
+    });
+  }, AUTO_REPLY_BURST_QUIET_MS);
+  autoReplyBursts.set(burstKey, burst);
+}
+
 async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
@@ -2228,9 +2263,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
         // Run Auto Reply independently so slow AI/media analysis cannot hold up
         // processing of other incoming messages or Self Chat commands.
-        void handleAutoReplyMessage(sock, message).catch(error => {
-          console.error('[Auto Reply] Message handler failed:', error.message);
-        });
+        void queueAutoReplyMessage(sock, message);
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
@@ -2407,9 +2440,7 @@ async function restoreWhatsAppSession() {
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
         // Run Auto Reply independently so slow AI/media analysis cannot hold up
         // processing of other incoming messages or Self Chat commands.
-        void handleAutoReplyMessage(sock, message).catch(error => {
-          console.error('[Auto Reply] Message handler failed:', error.message);
-        });
+        void queueAutoReplyMessage(sock, message);
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
