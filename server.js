@@ -882,9 +882,22 @@ async function handleAutoReplyMessage(sock, message) {
   for (const jid of mentionList) {
     if (await jidMatchesBot(jid)) { mentioned = true; break; }
   }
-  const quotedSenderJid = context.participant || context.remoteJid || '';
   const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
-  const repliedToBot = hasReplyContext && await jidMatchesBot(quotedSenderJid);
+  // Baileys normally supplies the quoted sender in context.participant. Some
+  // message variants also preserve the original quoted key; accept its fromMe
+  // flag as an explicit signal that the quoted message belongs to this bot.
+  const quotedSenderCandidates = [
+    context.participant,
+    context.remoteJid,
+    context.quotedMessage?.key?.participant,
+    context.quotedMessage?.key?.remoteJid
+  ].filter(Boolean);
+  let repliedToBot = hasReplyContext && context.quotedMessage?.key?.fromMe === true;
+  if (hasReplyContext && !repliedToBot) {
+    for (const jid of quotedSenderCandidates) {
+      if (await jidMatchesBot(jid)) { repliedToBot = true; break; }
+    }
+  }
   const directed = mentioned || repliedToBot;
   // Ordinary shared content is eligible without a mention. The AI content classifier
   // below must skip personal back-and-forth, including replies between other members.
@@ -915,19 +928,23 @@ async function handleAutoReplyMessage(sock, message) {
   if (!key.id || autoReplySeen.has(seenKey)) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  if (autoReplyInFlight.has(cooldownKey)) {
-    addBotEvent('REPLY SKIPPED', 'Another reply for this sender is already being processed.');
+  // Direct mentions/replies are tracked per message so two separate messages
+  // from the same member are not dropped while the first AI response is running.
+  // Standalone content keeps the existing per-sender in-flight protection.
+  const inFlightKey = directed ? seenKey : cooldownKey;
+  if (autoReplyInFlight.has(inFlightKey)) {
+    addBotEvent('REPLY SKIPPED', 'This message is already being processed.');
     return;
   }
-  // Do not mark a message as processed until it passes the in-flight and
-  // cooldown gates; otherwise a temporary gate permanently consumes its ID.
-  if (Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < (directed ? 5000 : 10000)) {
+  // Keep the sender cooldown for unsolicited standalone content. Direct
+  // mentions/replies use the independent send queue's global pacing instead.
+  if (!directed && Date.now() - (autoReplyLastSent.get(cooldownKey) || 0) < 10000) {
     addBotEvent('REPLY COOLDOWN', 'Message was not marked processed because the sender cooldown is active.');
     return;
   }
   if (autoReplySeen.size >= 1500) autoReplySeen.delete(autoReplySeen.values().next().value);
   autoReplySeen.add(seenKey);
-  autoReplyInFlight.add(cooldownKey);
+  autoReplyInFlight.add(inFlightKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
     const senderName = String(message.pushName || sock.store?.contacts?.[sender]?.name || sock.store?.contacts?.[sender]?.notify || '').trim().slice(0, 80);
@@ -1006,7 +1023,7 @@ async function handleAutoReplyMessage(sock, message) {
     addBotEvent('REPLY ERROR', error.message);
     console.error('[Auto Reply] Failed:', error.message);
   } finally {
-    autoReplyInFlight.delete(cooldownKey);
+    autoReplyInFlight.delete(inFlightKey);
   }
 }
 
