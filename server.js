@@ -839,22 +839,27 @@ async function handleAutoReplyMessage(sock, message) {
     if (!wrapped || wrapped === body) break;
     body = wrapped;
   }
-  // Find contextInfo across supported message types, including wrapped/caption variants.
+  // Collect every contextInfo node across supported message wrappers and
+  // media/caption variants. Some WhatsApp message shapes carry mention metadata
+  // separately from quoted-reply metadata, so stopping at the first node can
+  // incorrectly classify a direct bot mention or a reply to the bot as ordinary.
   const contextQueue = [body];
   const visitedContextNodes = new Set();
-  let context = {};
-  while (contextQueue.length && visitedContextNodes.size < 80) {
+  const messageContexts = [];
+  while (contextQueue.length && visitedContextNodes.size < 120) {
     const node = contextQueue.shift();
     if (!node || typeof node !== 'object' || visitedContextNodes.has(node)) continue;
     visitedContextNodes.add(node);
     if (node.contextInfo && typeof node.contextInfo === 'object') {
-      context = node.contextInfo;
-      break;
+      messageContexts.push(node.contextInfo);
     }
     for (const value of Object.values(node)) {
       if (value && typeof value === 'object') contextQueue.push(value);
     }
   }
+  // Prefer the context carrying quoted-message metadata, while retaining all
+  // mention lists below. This keeps other-member thread exclusions intact.
+  const context = messageContexts.find(item => item.stanzaId || item.quotedMessage) || messageContexts[0] || {};
   const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   const botJids = [sock.user?.id, sock.user?.lid].filter(Boolean).map(String);
   const botIds = botJids.map(normalizeJid).filter(Boolean);
@@ -877,7 +882,7 @@ async function handleAutoReplyMessage(sock, message) {
     }
     return false;
   };
-  const mentionList = Array.isArray(context.mentionedJid) ? context.mentionedJid : [];
+  const mentionList = messageContexts.flatMap(item => Array.isArray(item.mentionedJid) ? item.mentionedJid : []);
   let mentioned = false;
   for (const jid of mentionList) {
     if (await jidMatchesBot(jid)) { mentioned = true; break; }
@@ -888,6 +893,7 @@ async function handleAutoReplyMessage(sock, message) {
   // treat context.remoteJid as the quoted author: it normally identifies the group.
   const quotedSenderCandidates = [
     context.participant,
+    context.quotedMessage?.participant,
     context.quotedMessage?.key?.participant
   ].filter(Boolean);
   const quotedStanzaId = String(context.stanzaId || context.quotedMessage?.key?.id || '');
@@ -994,7 +1000,7 @@ async function handleAutoReplyMessage(sock, message) {
     // If AI initially skips a clearly shareable standalone post, give it one
     // content-aware recheck. This is specifically for Shayari, jokes, quotes,
     // captions and understandable media—not ordinary personal conversation.
-    if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && isLikelyShareableContentPost(text, media)) {
+    if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && (directed || isLikelyShareableContentPost(text, media))) {
       addBotEvent('CONTENT RECHECK', 'AI is rechecking a likely Shayari/joke/shared-content post before deciding to skip.');
       rawReply = await generateAutoReplyWithFailover(text, senderName, directed, media, true, true, quotedPostText);
       // If a readable caption exists, make one final text-only decision so a media
@@ -1004,6 +1010,19 @@ async function handleAutoReplyMessage(sock, message) {
         addBotEvent('CAPTION-ONLY RECHECK', 'Readable caption is being checked without media after media-aware review returned SKIP.');
         rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
       }
+    }
+    // Final text-only recovery for readable standalone posts. Some providers
+    // still return SKIP after the content-aware review when a message is short,
+    // decorative, or written in mixed scripts. Give readable text one last
+    // independent review without media so a media/classification hesitation
+    // cannot silently drop an otherwise eligible shared post.
+    if (!isBotPrivateInfoRequest(text) &&
+        /^\\[SKIP\\]$/i.test(String(rawReply).trim()) &&
+        String(text || '').trim() &&
+        !/^\\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\\]$/i.test(String(text).trim()) &&
+        isLikelyShareableContentPost(text, null)) {
+      addBotEvent('FINAL TEXT CONTENT RECHECK', 'Readable standalone content is receiving one final text-only eligibility review.');
+      rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
     }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; AI classified the message as personal, unclear, repetitive, or unsuitable content.');
