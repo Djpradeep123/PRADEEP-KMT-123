@@ -1209,8 +1209,10 @@ async function handleAutoReplyMessage(sock, message) {
     // Keep the WhatsApp profile/display name exactly as supplied. Names are
     // proper nouns: never phonetic-translate them based on the reply language.
     const displaySenderName = displaySenderNameRaw;
-    const unstyledReply = displaySenderName ? displaySenderName + ' जी, ' + emojiReadyReply : emojiReadyReply;
-    const namedReply = applyAutoReplyStyle(unstyledReply);
+    // Keep the sender name plain and identical to the WhatsApp profile label.
+    // Apply the selected font/formatting only to the generated reply body.
+    const styledReplyBody = applyAutoReplyStyle(emojiReadyReply);
+    const namedReply = displaySenderName ? displaySenderName + ' जी, ' + styledReplyBody : styledReplyBody;
     const reply = emojiReadyReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: namedReply }, { quoted: message });
