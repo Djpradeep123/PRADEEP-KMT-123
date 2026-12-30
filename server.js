@@ -980,10 +980,15 @@ async function handleAutoReplyMessage(sock, message) {
       }
     }
     let rawReply = isBotPrivateInfoRequest(text) ? BOT_PRIVATE_INFO_REPLY : await generateAutoReplyWithFailover(text, senderName, directed, media);
-    // Respect the first AI classification. A [SKIP] decision is final for standalone content;
-    // never pressure the model to turn a cautious skip into an automatic reply.
+    // If AI initially skips a clearly shareable standalone post, give it one
+    // content-aware recheck. This is specifically for Shayari, jokes, quotes,
+    // captions and understandable media—not ordinary personal conversation.
+    if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && isLikelyShareableContentPost(text, media)) {
+      addBotEvent('CONTENT RECHECK', 'AI is rechecking a likely Shayari/joke/shared-content post before deciding to skip.');
+      rawReply = await generateAutoReplyWithFailover(text, senderName, directed, media, true, true);
+    }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
-      addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; message was not a group content post.');
+      addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; AI classified the message as personal, unclear, repetitive, or unsuitable content.');
       return;
     }
     // Apply the configured percentage only after the message passes relevance/skip checks.
