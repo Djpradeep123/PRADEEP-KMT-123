@@ -69,7 +69,7 @@ const tempDiskStorage = multer.diskStorage({
 });
 const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
 const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
-const contentUpload = multer({ storage: tempDiskStorage, limits: { fileSize: 15 * 1024 * 1024, files: 100 }, fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Content OCR supports JPG, PNG, WEBP and GIF.')) });
+  fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(String(file.mimetype || '')) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(String(file.originalname || ''))) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, HEIC and HEIF photos are allowed.'))
 const removeTempFiles = files => {
   for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
 };
@@ -1071,13 +1071,15 @@ app.post('/api/library/manual', (req, res) => {
       const batchHashes = new Set();
       for (const file of (req.files || [])) {
         try {
-          if (!file.mimetype.startsWith('image/')) {
+          const buffer = fs.readFileSync(file.path);
+          // Android pickers may report an empty or generic MIME type. Verify
+          // the actual bytes and use the detected image type when storing.
+          const detectedMime = detectSupportedImageMime(buffer);
+          if (!detectedMime || !hasExpectedFileSignature(buffer, detectedMime)) {
             rejected.push(file.originalname);
             fs.rmSync(file.path, { force: true });
             continue;
           }
-          const buffer = fs.readFileSync(file.path);
-          if (!hasExpectedFileSignature(buffer, file.mimetype)) { rejected.push(file.originalname); fs.rmSync(file.path, { force: true }); continue; }
           const hash = crypto.createHash('sha256').update(buffer).digest('hex');
           if (batchHashes.has(hash)) {
             duplicates.push(file.originalname);
@@ -1092,11 +1094,11 @@ app.post('/api/library/manual', (req, res) => {
             fs.rmSync(file.path, { force: true });
             continue;
           }
-          const filename = hash + (extByMime[file.mimetype] || '.img');
+          const filename = hash + (extByMime[detectedMime] || '.img');
           const destination = path.join(LIBRARY_DIR, filename);
           if (fs.existsSync(destination)) fs.rmSync(file.path, { force: true });
           else fs.renameSync(file.path, destination);
-          const item = { id: hash, hash, filename, name: path.basename(file.originalname).slice(0, 180), url: '/media/manual/' + filename, size: file.size, type: file.mimetype, addedAt: new Date().toISOString() };
+          const item = { id: hash, hash, filename, name: path.basename(file.originalname).slice(0, 180), url: '/media/manual/' + filename, size: file.size, type: detectedMime, addedAt: new Date().toISOString() };
           photoLibrary.push(item);
           added.push(item);
         } catch {
