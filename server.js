@@ -1501,15 +1501,17 @@ function getFbaSetSimilarity(left, right) {
 }
 function isFbaNearDuplicate(candidate, history) {
   const tokens = getFbaSimilarityTokens(candidate);
+  // Exact normalized matches are handled separately by generateFbaContent().
+  // For short posts, there is not enough text to make a reliable similarity decision.
+  if (tokens.length < 8) return false;
   const shingles = getFbaShingles(tokens, 3);
-  // Short valid posts are not duplicates merely because they contain fewer than five tokens.
-  if (tokens.length < 5) return false;
   for (const item of history) {
     const previous = getFbaSimilarityTokens(item.text);
-    if (previous.length < 5) continue;
-    const wordSimilarity = getFbaSetSimilarity(new Set(tokens), new Set(previous));
+    if (previous.length < 8) continue;
+    // Compare phrase structure, not broad word overlap: Hindi shayari and jokes
+    // naturally reuse common words, so word-set similarity caused false positives.
     const shingleSimilarity = getFbaSetSimilarity(shingles, getFbaShingles(previous, 3));
-    if (wordSimilarity >= 0.48 || shingleSimilarity >= 0.30) return true;
+    if (shingleSimilarity >= 0.68) return true;
   }
   return false;
 }
@@ -1538,7 +1540,7 @@ async function generateFbaContent() {
     const key = normalizeFbaText(raw);
     if (!key || recentItems.some(item => normalizeFbaText(item.text) === key) || isFbaNearDuplicate(raw, recentItems)) {
       lastDuplicate = raw.slice(0, 300);
-      lastRejectedReason = 'Exact or structural similarity detected against recent FBA history.';
+      lastRejectedReason = 'Exact normalized match or strong repeated phrase structure detected against recent FBA history.';
       console.warn('[FBA] Duplicate generation rejected; requesting fresh content (attempt ' + attempt + '/4).');
       continue;
     }
