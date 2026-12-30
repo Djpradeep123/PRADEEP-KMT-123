@@ -1556,7 +1556,7 @@ async function generateFbaContent() {
     : ' No user style reference is saved; use the existing FBA style and formatting rules.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
-  const referenceLines = referenceText ? referenceText.replace(/\\r/g, '').replace(/\\n+$/, '').split('\\n') : [];
+  const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
   const expectedLineCount = referenceLines.length;
   const expectedBlankLineIndexes = referenceLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
   const layoutValidationMessage = referenceText
@@ -1573,7 +1573,7 @@ async function generateFbaContent() {
     const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected because it was too similar. Do not reuse its structure or idea. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
-    const outputLines = raw.replace(/\\r/g, '').replace(/\\n+$/, '').split('\\n');
+    const outputLines = raw.replace(/\r/g, '').replace(/\n+$/, '').split('\n');
     const nonEmptyLineCount = outputLines.filter(line => line.trim()).length;
     const actualBlankLineIndexes = outputLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
     const referenceLayoutMismatch = Boolean(referenceText) && (
