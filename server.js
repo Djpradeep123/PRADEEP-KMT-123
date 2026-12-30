@@ -841,10 +841,10 @@ function getAutoReplyBurstFingerprint(message) {
   const text = String(getIncomingMessageText(message, body) || '')
     .normalize('NFKC')
     .toLocaleLowerCase()
-    .replace(/[\\u200b-\\u200d\\ufeff]/g, '')
-    .replace(/[\\p{P}\\p{S}\\s]+/gu, '');
+    .replace(/[\u200b-\u200d\ufeff]/g, '')
+    .replace(/[\p{P}\p{S}\s]+/gu, '');
   // Require enough actual text to avoid merging unrelated short reactions.
-  if (text.length >= 8 && !/^\\[(?:photo|video)_post_without_caption\\]$/i.test(text)) {
+  if (text.length >= 8 && !/^\[(?:photo|video)_post_without_caption\]$/i.test(text)) {
     return 'text:' + crypto.createHash('sha256').update(text).digest('hex');
   }
   // For repeated media without a caption, use WhatsApp's media hash when present.
@@ -860,7 +860,7 @@ function scoreAutoReplyBurstCandidate(message) {
   const body = message?.message || {};
   const text = String(getIncomingMessageText(message, body) || '').trim();
   const hasMedia = !!(body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage);
-  const words = text.match(/[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*/gu) || [];
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
   let score = Math.min(words.length, 35) + Math.min(text.length / 40, 8);
   if (hasMedia) score += 5;
   if (/[?？]/u.test(text)) score += 2;
