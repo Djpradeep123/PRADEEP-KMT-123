@@ -1148,16 +1148,17 @@ async function handleAutoReplyMessage(sock, message) {
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
     // The existing formatter uses nearby words and topic-specific emoji rules.
     const emojiReadyReply = addContextualAutoReplyEmoji(cleanReply, text);
-    const reply = applyAutoReplyStyle(emojiReadyReply);
-    // Add the actual WhatsApp display name when available; never invent a name.
-    // Keep the name on its own line so the reply remains clear and personal.
+    // Build the complete message first, then apply the selected style once to
+    // both the sender name and reply so their font and formatting always match.
     const displaySenderName = String(senderName || '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s+/g, ' ')
+      .replace(/[\\r\\n\\t]+/g, ' ')
+      .replace(/\\s+/g, ' ')
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
-    const namedReply = displaySenderName ? '*' + displaySenderName + ' जी*, ' + reply : reply;
+    const unstyledReply = displaySenderName ? displaySenderName + ' जी, ' + emojiReadyReply : emojiReadyReply;
+    const namedReply = applyAutoReplyStyle(unstyledReply);
+    const reply = emojiReadyReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: namedReply }, { quoted: message });
     markAutoReplySeen();
