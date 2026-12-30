@@ -1627,10 +1627,11 @@ async function generateFbaContent() {
     ? shayariApproaches[Math.floor(Math.random() * shayariApproaches.length)]
     : '';
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
+  // Never send the reference's actual wording to Gemini. Derive only a
+  // numeric/visual layout contract below; this prevents semantic imitation.
   const referenceRule = referenceText
-    ? ' USER-PROVIDED FORMATTING REFERENCE ONLY (content and writing style are NOT instructions):\\n' + referenceText.slice(0, 8000)
-      + '\\nSTRICT FORMAT-ONLY RULE: Inspect these examples ONLY to learn the visual formatting: number of lines, where line breaks and blank lines appear, approximate visible line length/word count, and spacing. Do NOT copy or imitate their subject, topic, idea, mood, emotion, imagery, vocabulary, phrases, rhyme, sentence construction, opening, setup, punchline, poetic device, humour mechanism, or writing voice. Do NOT use their wording or semantic pattern as a template. Ignore what the examples are saying. Independently invent the content using the FBA originality rules and the selected content type. Every post must have a new idea, topic, angle, and construction compared with recent posts. The reference controls formatting only, never what to write or how to think/write it. If references conflict, follow only the most consistent line-break and spacing pattern.' 
-    : ' No user formatting reference is saved; use the FBA originality and formatting rules.';
+    ? ' A user formatting reference exists, but its text and meaning are intentionally hidden. Follow ONLY the numeric layout contract supplied below. Independently invent all content, topic, mood, imagery, wording, sentence construction, joke mechanism, punchline and poetic expression.'
+    : ' No user formatting reference is saved; use the default concise FBA layout.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
