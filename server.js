@@ -1017,9 +1017,9 @@ async function handleAutoReplyMessage(sock, message) {
     // independent review without media so a media/classification hesitation
     // cannot silently drop an otherwise eligible shared post.
     if (!isBotPrivateInfoRequest(text) &&
-        /^\\[SKIP\\]$/i.test(String(rawReply).trim()) &&
+        /^\[SKIP\]$/i.test(String(rawReply).trim()) &&
         String(text || '').trim() &&
-        !/^\\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\\]$/i.test(String(text).trim()) &&
+        !/^\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\]$/i.test(String(text).trim()) &&
         isLikelyShareableContentPost(text, null)) {
       addBotEvent('FINAL TEXT CONTENT RECHECK', 'Readable standalone content is receiving one final text-only eligibility review.');
       rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
