@@ -464,7 +464,7 @@ function refreshMediaWatermarkPreview() {
   $('#media-watermark-preview').textContent = choice === 'none' ? 'No watermark' : (choice === 'custom' ? (customText || 'Enter custom watermark text') : (globalText || 'Global watermark is empty'));
 }
 $('#ai-type').addEventListener('change',saveAiSettings);$('#ai-language').addEventListener('change',saveAiSettings);
-async function saveAiSettings(){try{const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language:$('#ai-language').value})});if(!r.ok)throw new Error('Could not save AI settings');}catch(e){showToast(e.message,'error');}}
+async function saveAiSettings(){try{const language=$('#ai-language').value;const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language})});if(!r.ok)throw new Error('Could not save AI settings');if($('#font-manager-language'))$('#font-manager-language').value=language;}catch(e){showToast(e.message,'error');}}
 $('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
 $('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
 $('#clear-media-watermark').addEventListener('click', () => { $('#media-custom-watermark').value = ''; refreshMediaWatermarkPreview(); $('#media-custom-watermark').focus(); });
