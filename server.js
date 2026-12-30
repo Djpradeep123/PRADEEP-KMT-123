@@ -893,13 +893,15 @@ async function handleAutoReplyMessage(sock, message) {
       if (await jidMatchesBot(jid)) { repliedToBot = true; break; }
     }
   }
-  const directed = mentioned || repliedToBot;
-  // Allow a direct reply to the bot's own post, but keep every other member-to-member
-  // reply thread silent. Standalone content remains eligible without a mention.
-  if (hasReplyContext && !directed) {
+  // Any quoted/reply thread belongs to its quoted author. A mention inside a
+  // reply to another member must not override the no-interference rule.
+  // Only replies whose quoted author is this bot are eligible; standalone
+  // mentions and standalone shared content remain eligible as before.
+  if (hasReplyContext && !repliedToBot) {
     addBotEvent('PERSONAL THREAD SKIPPED', 'No reply: quoted message belongs to another group member, not this bot.');
     return;
   }
+  const directed = mentioned || repliedToBot;
   // Other-member reply threads have already been rejected above; only standalone content reaches AI.
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
