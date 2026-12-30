@@ -121,7 +121,7 @@ const photoUpload = multer({
 const defaults = {
   modes: { manual: false, ai: false, content: false, media: false, fun: false, fba: false, autoReply: false },
   modeStopReasons: {},
-  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, fbaWatermarkEnabled: true, funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100, funContentMode: 'random', funLastContentType: null,
+  groups: [], postingGroups: [], autoReplyGroups: [], fbaGroups: [], fbaGapSeconds: 10, fbaGapUpdatedAt: null, fbaWatermarkEnabled: true, fbaShayariReference: '', fbaJokeReference: '', funGroup: '', postingGapSeconds: 0, postingGapUpdatedAt: null, autoReplyPercentage: 100, funContentMode: 'random', funLastContentType: null,
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
@@ -1547,12 +1547,17 @@ async function generateFbaContent() {
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
+  const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
+  const referenceRule = referenceText
+    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\\n' + referenceText.slice(0, 8000)
+      + '\\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. First infer the broad structure: approximate words per line, number of lines, line-break and blank-line spacing, rhythm, tone, level of simplicity, and (for jokes) broad setup-to-punchline pacing. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
+    : ' No user style reference is saved; use the existing FBA style and formatting rules.';
   let lastDuplicate = '';
   let lastRejectedReason = '';
   // A duplicate is a generation-quality failure, not a reason to retry the same item forever.
   // Make a small number of fresh attempts with stronger novelty guidance before returning control.
   for (let attempt = 1; attempt <= 4; attempt++) {
-    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected because it was too similar. Do not reuse its structure or idea. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected because it was too similar. Do not reuse its structure or idea. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
     if (!raw || raw.length < 12 || raw.length > 500 || raw.split(/\r?\n/).filter(line => line.trim()).length > 4) throw new Error('FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
@@ -1772,12 +1777,14 @@ app.put('/api/fba-settings', (req, res) => {
   settings.fbaGroups = groups;
   settings.fbaContentMode=contentMode;
   settings.fbaWatermarkEnabled=req.body?.watermarkEnabled !== false;
+  settings.fbaShayariReference = String(req.body?.shayariReference ?? settings.fbaShayariReference ?? '').slice(0, 8000);
+  settings.fbaJokeReference = String(req.body?.jokeReference ?? settings.fbaJokeReference ?? '').slice(0, 8000);
   // Preserve the last successfully posted FBA type so alternating mode continues its sequence.
   settings.fbaGapUpdatedAt = new Date().toISOString();
   settings.updatedAt = settings.fbaGapUpdatedAt;
   writeSettings(settings);
   res.set('Cache-Control','no-store');
-  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups,contentMode:settings.fbaContentMode,watermarkEnabled:settings.fbaWatermarkEnabled});
+  res.json({ok:true,gapSeconds:settings.fbaGapSeconds,groups:settings.fbaGroups,contentMode:settings.fbaContentMode,watermarkEnabled:settings.fbaWatermarkEnabled,shayariReference:settings.fbaShayariReference,jokeReference:settings.fbaJokeReference});
 });
 
 app.put('/api/auto-reply-settings', (req, res) => {
