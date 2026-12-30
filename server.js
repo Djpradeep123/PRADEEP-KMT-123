@@ -108,7 +108,7 @@ const photoUpload = multer({
     filename: (_req, _file, cb) => cb(null, crypto.randomUUID() + '.upload')
   }),
   limits: { fileSize: 15 * 1024 * 1024, files: 100 },
-  fileFilter: (_req, file, cb) => /^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, and HEIC photos are allowed.'))
+  fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(String(file.mimetype || '')) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(String(file.originalname || ''))) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, HEIC and HEIF photos are allowed.'))
 });
 
 const defaults = {
