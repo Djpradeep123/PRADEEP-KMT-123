@@ -1557,10 +1557,12 @@ async function generateFbaContent() {
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
+  // IMPORTANT: never send the user's example text to the model. Only pass its
+  // abstract layout measurements below; the reference is formatting metadata,
+  // not a content source, topic source, phrase bank, or joke-writing template.
   const referenceRule = referenceText
-    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\n' + referenceText.slice(0, 8000)
-      + '\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. Use the reference as a STRICT FORMAT TEMPLATE: match its line count, line-by-line layout, line breaks, blank-line placement, approximate word count on each corresponding line, paragraph spacing, and setup-to-punchline placement as closely as possible. Preserve the same visual shape and pacing, not merely a generally similar style. If multiple examples are supplied, follow their most consistent shared layout; if one clear example is supplied, follow the layout of that example. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
-    : ' No user style reference is saved; use the existing FBA style and formatting rules.';
+    ? ' FORMAT METADATA ONLY: A user reference exists, but its wording and subject are intentionally hidden. Use only the abstract layout contract supplied separately (line count, blank-line positions, approximate words per line, and overall compactness). Invent a completely unrelated topic, situation, imagery, wording, sentence construction, and punchline. Do not imitate the example's scenario, premise, joke mechanism, rhyme, metaphor, or distinctive phrase. The reference must have ZERO influence on what the post says.'
+    : ' No user format reference is saved; use the existing FBA style and formatting rules.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
