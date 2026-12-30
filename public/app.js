@@ -5,7 +5,7 @@ async function loadPostingGap() {
   if (!slider || !value) return;
   try {
     const response = await fetch('/api/posting-gap',{cache:'no-store'});
-    const data = await response.json();
+    const data = await readApiJson(response);
     if (!response.ok || data.ok !== true) throw new Error(data.error || 'Could not load saved gap');
     const saved = Number(data.postingGapSeconds);
     if (!Number.isInteger(saved) || saved < 0 || saved > 20) throw new Error('Server returned an invalid gap');
@@ -17,7 +17,15 @@ async function loadPostingGap() {
   }
 }
 const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
+const $ = (s) => [...document.querySelectorAll(s)];
+async function readApiJson(response) {
+  const raw = await response.text();
+  try { return raw ? JSON.parse(raw) : {}; }
+  catch {
+    const type = response.headers.get('content-type') || 'unknown response type';
+    throw new Error('Server returned non-JSON data (HTTP ' + response.status + ', ' + type + '). Restart the latest dashboard build and try again.');
+  }
+}
 const titles = {overview:'Overview',manual:'Manual',ai:'AI',content:'Content',media:'Media',fun:'Fun Settings',fba:'FBA Automation',apis:'API Manager',watermark:'Watermark','posting-groups':'Group Management','auto-reply-groups':'Group Management',pairing:'Pairing','bot-control':'Bot Control Center'};
 
 
@@ -297,7 +305,7 @@ $$('[data-mode]').forEach((input) => input.addEventListener('change', async () =
 $('#save-watermark').addEventListener('click', async () => {
   const text = $('#watermark-text').value;
   const response = await fetch('/api/watermark', {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
-  const result = await response.json();
+  const result = await readApiJson(response);
   $('#watermark-note').textContent = 'Watermark setting saved.';
 });
 
@@ -424,12 +432,12 @@ async function loadContentCount() {
   try { const r = await fetch('/api/content/library', { cache:'no-store' }); const d = await r.json(); const items = d.items || []; const pending = items.filter(x => ['pending','ready','sending'].includes(x.status)).length; const posted = items.filter(x => x.status === 'posted').length; $('#content-count-note').textContent = d.total + ' saved · ' + pending + ' queued · ' + posted + ' posted'; $('#content-photo-count').textContent = d.total; } catch {}
 }
 $('#content-photos').addEventListener('change', async (e) => {
-  const files = [...e.target.files].filter(file => file.type.startsWith('image/'));
+  const files = [...e.target.files].filter(file => /^image\//i.test(String(file.type||'')) || /\.(jpe?g|png|webp|gif)$/i.test(String(file.name||'')));
   if (!files.length) return;
   const form = new FormData(); files.forEach(file => form.append('photos', file, file.name));
   $('#content-count-note').textContent = 'Saving ' + files.length + ' photo(s)…';
   try {
-    const r = await fetch('/api/content/upload', {method:'POST',body:form}); const d = await r.json();
+    const r = await fetch('/api/content/upload', {method:'POST',body:form}); const d = await readApiJson(r);
     if (!r.ok) throw new Error(d.error || 'Upload failed.');
     await loadContentCount();
     showToast(d.added + ' photos saved · ' + d.duplicates + ' duplicates skipped · ' + (d.rejected || 0) + ' rejected (unsupported or invalid file type).', d.rejected ? 'error' : 'success');
@@ -445,7 +453,7 @@ $('#clear-content-files').addEventListener('click', async () => {
 });
 async function loadMediaCount(){try{const r=await fetch('/api/media/library',{cache:'no-store'});const d=await r.json();$('#media-info').textContent=d.total+' saved media · '+d.photos+' photos · '+d.videos+' videos';$('#media-photo-count').textContent=d.photos;$('#media-video-count').textContent=d.videos;}catch{}}
 $('#clear-media-files').addEventListener('click',async()=>{const r0=await fetch('/api/media/library');const d0=await r0.json();if(!d0.total){await loadMediaCount();return;}if(!window.confirm('Permanently clear all saved Media files?'))return;try{const r=await fetch('/api/media/library',{method:'DELETE'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Clear failed');await loadMediaCount();}catch(error){$('#media-info').textContent=error.message;}});
-$('#media-files').addEventListener('change',async(e)=>{const files=[...e.target.files];if(!files.length)return;const form=new FormData();files.forEach(file=>form.append('media',file,file.name));form.append('watermarkChoice',$('#media-watermark-choice').value||'global');form.append('customWatermark',$('#media-custom-watermark').value||'');$('#media-info').textContent='Uploading '+files.length+' media item(s)…';try{const r=await fetch('/api/media/upload',{method:'POST',body:form});const d=await r.json();if(!r.ok)throw new Error(d.error||'Upload failed');await loadMediaCount();showToast(d.added+' added · '+d.duplicates+' duplicates skipped.');}catch(error){$('#media-info').textContent=error.message;}e.target.value='';});
+$('#media-files').addEventListener('change',async(e)=>{const files=[...e.target.files];if(!files.length)return;const form=new FormData();files.forEach(file=>form.append('media',file,file.name));form.append('watermarkChoice',$('#media-watermark-choice').value||'global');form.append('customWatermark',$('#media-custom-watermark').value||'');$('#media-info').textContent='Uploading '+files.length+' media item(s)…';try{const r=await fetch('/api/media/upload',{method:'POST',body:form});const d=await readApiJson(r);if(!r.ok)throw new Error(d.error||'Upload failed');await loadMediaCount();showToast(d.added+' added · '+d.duplicates+' duplicates skipped.');}catch(error){$('#media-info').textContent=error.message;}e.target.value='';});
 function refreshMediaWatermarkPreview() {
   const choice = $('#media-watermark-choice').value;
   const globalText = $('#watermark-text').value || '';
@@ -464,7 +472,7 @@ $('#watermark-text').addEventListener('input', () => { if ($('#media-watermark-c
 
 let availableGroups = [];
 async function loadFunStatus(){try{const r=await fetch('/api/fun',{cache:'no-store'});const d=await r.json();window.funSettingsGroup=d.group||'';$('#fun-photo-note').textContent=d.photo?'Single photo saved: '+d.photo.name:'No Fun photo uploaded.';$('#fun-text-note').textContent=(d.pending||0)+' items waiting · '+(d.total||0)+' total in queue · sent items auto-delete';const home=$('#fun-home-count');if(home)home.textContent=(d.pending||0)+' items waiting to post';}catch{}}
-async function uploadFunPhoto(file){if(!file)return;const form=new FormData();form.append('photo',file,file.name);$('#fun-photo-note').textContent='Uploading single photo…';try{const r=await fetch('/api/fun/photo',{method:'POST',body:form});const d=await r.json();if(!r.ok)throw new Error(d.error||'Photo upload failed');$('#fun-photo-note').textContent='Photo saved: '+d.photo.name;showToast('Single Fun photo saved.');}catch(e){$('#fun-photo-note').textContent=e.message;}}
+async function uploadFunPhoto(file){if(!file)return;const form=new FormData();form.append('photo',file,file.name);$('#fun-photo-note').textContent='Uploading single photo…';try{const r=await fetch('/api/fun/photo',{method:'POST',body:form});const d=await readApiJson(r);if(!r.ok)throw new Error(d.error||'Photo upload failed');$('#fun-photo-note').textContent='Photo saved: '+d.photo.name;showToast('Single Fun photo saved.');}catch(e){$('#fun-photo-note').textContent=e.message;}}
 $('#fun-photo').addEventListener('change',async e=>{await uploadFunPhoto(e.target.files[0]);e.target.value='';});
 $('#clear-fun-photo').addEventListener('click',async()=>{if(!await showConfirm({title:'Remove Fun photo?',message:'The saved Fun photo will be removed. Your Shayari / jokes list will remain.',confirmText:'Remove photo',danger:true}))return;try{const r=await fetch('/api/fun/photo',{method:'DELETE'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not remove photo');await loadFunStatus();}catch(e){showToast(e.message,'error');}});
 async function addFunTexts(value){const items=parseManualTextItems(value);if(!items.length)throw new Error('Paste or import Shayari / jokes first.');const r=await fetch('/api/fun/texts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not save Fun texts');await loadFunStatus();return d;}

@@ -69,7 +69,14 @@ const tempDiskStorage = multer.diskStorage({
 });
 const funPhotoUpload = multer({storage:tempDiskStorage,limits:{fileSize:15*1024*1024,files:1},fileFilter:(_req,file,cb)=>/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)?cb(null,true):cb(new Error('Fun supports one JPG, PNG, WEBP or GIF photo.'))});
 const mediaUpload = multer({storage:tempDiskStorage,limits:{fileSize:64*1024*1024,files:100},fileFilter:(_req,file,cb)=>/^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|quicktime|webm))$/.test(file.mimetype)?cb(null,true):cb(new Error('Media supports JPG, PNG, WEBP, GIF, MP4, 3GP, MOV and WEBM.'))});
-  fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(String(file.mimetype || '')) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(String(file.originalname || ''))) ? cb(null, true) : cb(new Error('Only JPG, PNG, WEBP, GIF, HEIC and HEIF photos are allowed.'))
+const contentUpload = multer({
+  storage: tempDiskStorage,
+  limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  fileFilter: (_req, file, cb) => (
+    /^image\/(jpeg|png|webp|gif)$/i.test(String(file.mimetype || '')) ||
+    /\.(jpe?g|png|webp|gif)$/i.test(String(file.originalname || ''))
+  ) ? cb(null, true) : cb(new Error('Content supports JPG, PNG, WEBP and GIF photos only.'))
+});
 const removeTempFiles = files => {
   for (const file of files || []) if (file?.path) fs.rmSync(file.path, { force: true });
 };
