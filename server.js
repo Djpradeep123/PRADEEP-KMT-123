@@ -1748,7 +1748,7 @@ app.put('/api/fba-settings', (req, res) => {
   settings.fbaGroups = groups;
   settings.fbaContentMode=contentMode;
   settings.fbaWatermarkEnabled=req.body?.watermarkEnabled !== false;
-  settings.fbaLastContentType=null;
+  // Preserve the last successfully posted FBA type so alternating mode continues its sequence.
   settings.fbaGapUpdatedAt = new Date().toISOString();
   settings.updatedAt = settings.fbaGapUpdatedAt;
   writeSettings(settings);
