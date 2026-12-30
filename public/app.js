@@ -17,7 +17,7 @@ async function loadPostingGap() {
   }
 }
 const $ = (s) => document.querySelector(s);
-const $ = (s) => [...document.querySelectorAll(s)];
+const $$ = (s) => [...document.querySelectorAll(s)];
 async function readApiJson(response) {
   const raw = await response.text();
   try { return raw ? JSON.parse(raw) : {}; }
