@@ -880,14 +880,12 @@ async function handleAutoReplyMessage(sock, message) {
     if (await jidMatchesBot(jid)) { mentioned = true; break; }
   }
   const hasReplyContext = !!(context.stanzaId || context.quotedMessage);
-  // Baileys normally supplies the quoted sender in context.participant. Some
-  // message variants also preserve the original quoted key; accept its fromMe
-  // flag as an explicit signal that the quoted message belongs to this bot.
+  // A quoted reply is eligible only when the quoted message was sent by this bot.
+  // In Baileys, context.participant is the author of the quoted message. Do not
+  // treat context.remoteJid as the quoted author: it normally identifies the group.
   const quotedSenderCandidates = [
     context.participant,
-    context.remoteJid,
-    context.quotedMessage?.key?.participant,
-    context.quotedMessage?.key?.remoteJid
+    context.quotedMessage?.key?.participant
   ].filter(Boolean);
   let repliedToBot = hasReplyContext && context.quotedMessage?.key?.fromMe === true;
   if (hasReplyContext && !repliedToBot) {
@@ -896,13 +894,10 @@ async function handleAutoReplyMessage(sock, message) {
     }
   }
   const directed = mentioned || repliedToBot;
-  // Ordinary shared content is eligible without a mention. The AI content classifier
-  // below must skip personal back-and-forth, including replies between other members.
-  const repliedToOtherMember = hasReplyContext && !directed;
-  // STRICT THREAD BOUNDARY: if this message is a reply to another member, never join
-  // that member-to-member thread. Only a direct mention of this bot overrides the gate.
-  if (repliedToOtherMember) {
-    addBotEvent('PERSONAL THREAD SKIPPED', 'No reply: this message is inside another member’s conversation thread.');
+  // Allow a direct reply to the bot's own post, but keep every other member-to-member
+  // reply thread silent. Standalone content remains eligible without a mention.
+  if (hasReplyContext && !directed) {
+    addBotEvent('PERSONAL THREAD SKIPPED', 'No reply: quoted message belongs to another group member, not this bot.');
     return;
   }
   // Other-member reply threads have already been rejected above; only standalone content reaches AI.
