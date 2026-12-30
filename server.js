@@ -1563,16 +1563,15 @@ async function generateFbaContent() {
   const referenceRule = referenceText
     ? ' FORMAT ONLY, CONTENT NEVER: The saved sample is hidden from you. It is used by the server only to measure visual layout: number of lines, blank-line positions, approximate line lengths, spacing, and where emojis appear. It gives you NO topic, emotion, meaning, vocabulary, imagery, rhyme, joke premise, punchline, or writing pattern. Invent the actual content independently from scratch. The only things to imitate are the abstract visual arrangement and compact length.'
     : ' No user format reference is saved; use the existing FBA style and formatting rules.';
-  // Derive a layout contract from the saved reference so extra jokes or changed
-  // line/blank-line structure are rejected before they can enter the posting queue.
+  // Keep only visual metadata. Never preserve per-line word counts or sentence shape:
+  // those accidentally teach the model the reference's semantic skeleton.
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
   const expectedLineCount = referenceLines.length;
   const expectedBlankLineIndexes = referenceLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
-  const referenceLineWordTargets = referenceLines.map(line => line.trim() ? line.trim().split(/\s+/).filter(Boolean).length : 0);
-  const referenceWordTarget = referenceLineWordTargets.reduce((sum, count) => sum + count, 0);
-  const referenceWordCeiling = Math.max(referenceWordTarget, Math.ceil(referenceWordTarget * 1.35));
+  const expectedEmojiOnlyLineIndexes = referenceLines.map((line, index) => line.trim() && !/[\p{L}\p{N}]/u.test(line) ? index : -1).filter(index => index >= 0);
+  const referenceVisibleLength = referenceLines.reduce((sum, line) => sum + [...line.trim()].length, 0);
   const layoutValidationMessage = referenceText
-    ? ' The output must contain exactly ' + expectedLineCount + ' physical lines, with blank lines only at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '. Match the reference line-by-line word lengths: target word counts per line are [' + referenceLineWordTargets.join(', ') + '] and total words must be about ' + referenceWordTarget + ' (never more than ' + referenceWordCeiling + '). Do not turn a short reference into a long paragraph or story. For a joke, return ONE complete joke only: one setup and one punchline; never add a second joke, extra example, follow-up gag, or separate paragraph.'
+    ? ' Match only this visual contract: exactly ' + expectedLineCount + ' physical lines; blank lines at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '; emoji-only lines at positions ' + (expectedEmojiOnlyLineIndexes.length ? expectedEmojiOnlyLineIndexes.join(', ') : 'none') + '; and keep the overall visible length in a similar short range (roughly ' + Math.max(12, Math.floor(referenceVisibleLength * 0.65)) + ' to ' + Math.ceil(referenceVisibleLength * 1.5) + ' characters). Do NOT match the number of words on individual lines, sentence structure, grammar pattern, rhyme, repeated phrase, emotional idea, or joke construction. Line content must be independently written.'
     : '';
   let lastDuplicate = '';
   let lastRejectedReason = '';
@@ -1580,7 +1579,7 @@ async function generateFbaContent() {
   // Make a small number of fresh attempts with stronger novelty guidance before returning control.
   for (let attempt = 1; attempt <= 4; attempt++) {
     const lengthRule = referenceText
-      ? ' STRICT FORMAT PRIORITY: match the supplied reference line count, blank-line positions, and approximate words per line. Keep the total word count within the reference-based target; do not expand a short example into a long story. '
+      ? ' STRICT VISUAL FORMAT ONLY: follow the physical line count and spacing metadata. Do not copy or imitate any phrase, sentence skeleton, semantic pattern, rhyme, emotion, or joke mechanism. '
       : ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. ';
     const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, create a fresh, genuinely funny and understandable observation, situation, wordplay, irony, or unexpected turn. VARY THE WRITING FORM EVERY TIME: do not default to the repeated structure "जब X..., तो Y बोले..." or "दोनों में ... चाहिए"; do not repeatedly use a place/job/person setup followed by a command or punchline. These are forbidden default patterns, not templates to fill. Choose a different natural construction and joke mechanism each time. For shayari, write a fresh, meaningful, emotionally clear poetic thought with original imagery; do not force the same emotional theme or rhyme each time. The post must sound like a real person wrote it for friends, not a content generator. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must be DISTINCT in subject, thought, situation, emotional angle, sentence construction, rhythm, and (for jokes) humour mechanism from EVERY item below. Merely swapping a person, job, object, place, weather, or a few words is STILL A DUPLICATE and is forbidden. Do not repeat a recognizable sentence skeleton even when the nouns change. Avoid back-to-back use of the same opening word, same two-line logic, same comparison, same dialogue pattern, or same punchline placement. For jokes, rotate naturally among observation, dialogue, irony, wordplay, misunderstanding, and unexpected everyday twists; never force any one form. For shayari, vary imagery, perspective, emotion, rhythm, and closing thought. The reference controls only visual layout, never content or meaning. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
@@ -1589,49 +1588,18 @@ async function generateFbaContent() {
     if (referenceText && formattedRaw) {
       const outputLines = formattedRaw.split('\n');
       const actualBlankLineIndexes = outputLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
+      const actualEmojiOnlyLineIndexes = outputLines.map((line, index) => line.trim() && !/[\p{L}\p{N}]/u.test(line) ? index : -1).filter(index => index >= 0);
       const layoutMismatch = outputLines.length !== expectedLineCount ||
-        actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',');
+        actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',') ||
+        actualEmojiOnlyLineIndexes.join(',') !== expectedEmojiOnlyLineIndexes.join(',');
       if (layoutMismatch) {
-        // Do not let a model's missing newline characters cause endless retries.
-        // Reflow its original words into the reference's non-empty line slots,
-        // preserving every generated word and the reference's blank-line pattern.
-        const words = formattedRaw.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-        const slots = referenceLines.map((line, index) => ({ index, blank: !line.trim(), weight: Math.max(1, line.trim().split(/\s+/).filter(Boolean).length) }));
-        const contentSlots = slots.filter(slot => !slot.blank);
-        if (words.length < contentSlots.length) {
-          lastDuplicate = formattedRaw.slice(0, 300);
-          lastRejectedReason = 'Not enough words to fill the reference layout; generate a complete post with more substance.';
-          console.warn('[FBA] Reference layout needs fuller content; requesting a fresh post (attempt ' + attempt + '/4).');
-          continue;
-        }
-        const totalWeight = contentSlots.reduce((sum, slot) => sum + slot.weight, 0);
-        let cursor = 0;
-        const rebuilt = slots.map(slot => {
-          if (slot.blank) return '';
-          const remainingSlots = contentSlots.length - contentSlots.indexOf(slot);
-          const remainingWords = words.length - cursor;
-          const take = remainingSlots === 1 ? remainingWords : Math.max(1, Math.round(words.length * slot.weight / totalWeight));
-          const line = words.slice(cursor, Math.min(words.length - (remainingSlots - 1), cursor + take)).join(' ');
-          cursor += line ? line.split(/\s+/).length : 0;
-          return line;
-        });
-        // Assign any rounding remainder to the final content line.
-        if (cursor < words.length) {
-          const lastIndex = rebuilt.map((line, index) => line ? index : -1).filter(index => index >= 0).pop();
-          rebuilt[lastIndex] = (rebuilt[lastIndex] + ' ' + words.slice(cursor).join(' ')).trim();
-        }
-        formattedRaw = rebuilt.join('\n');
-        console.warn('[FBA] Reflowed generated text to the saved reference line layout.');
+        lastDuplicate = formattedRaw.slice(0, 300);
+        lastRejectedReason = 'Visual line/spacing layout did not match the abstract format contract. Rewrite the same original idea with the required visual line layout; do not imitate the reference wording or sentence shape.';
+        console.warn('[FBA] Visual layout rejected; requesting a fresh independently written post (attempt ' + attempt + '/4).');
+        continue;
       }
     }
     const nonEmptyLineCount = formattedRaw.split('\n').filter(line => line.trim()).length;
-    const formattedWordCount = formattedRaw.split(/\s+/).filter(Boolean).length;
-    if (referenceText && formattedWordCount > referenceWordCeiling) {
-      lastDuplicate = formattedRaw.slice(0, 300);
-      lastRejectedReason = 'Too verbose for the reference: expected about ' + referenceWordTarget + ' words and maximum ' + referenceWordCeiling + ', received ' + formattedWordCount + '. Keep each line short and preserve one concise setup plus punchline.';
-      console.warn('[FBA] Reference length rejected (' + formattedWordCount + '/' + referenceWordCeiling + ' words); requesting concise content (attempt ' + attempt + '/4).');
-      continue;
-    }
     if (!formattedRaw || formattedRaw.length < 12 || (referenceText ? formattedRaw.length > 4000 : formattedRaw.length > 500) || (!referenceText && nonEmptyLineCount > 4)) {
       lastDuplicate = formattedRaw.slice(0, 300);
       lastRejectedReason = 'Empty or out-of-range content length.';
