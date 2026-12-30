@@ -638,11 +638,10 @@ function applyAiEmojiCadence(value) {
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false, finalContentRetry = false, quotedPostText = '') {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  // When L Font Manager is ON, its saved language setting controls Auto Reply language.
-  // When it is OFF, preserve the existing language-matching behavior.
-  const managerLanguage = settings.fontManager?.enabled === true
-    ? (['Hindi', 'English', 'Hinglish'].includes(settings.fontManager.language) ? settings.fontManager.language : 'Hindi')
-    : '';
+  // Auto Reply follows the selected AI language. Font Manager controls styling only.
+  const managerLanguage = ['Hindi', 'English', 'Hinglish'].includes(settings.aiLanguage)
+    ? settings.aiLanguage
+    : 'Hindi';
   const responseLanguageRule = managerLanguage === 'English'
     ? 'REPLY LANGUAGE LOCK: Write the entire reply in natural English only. Do not use Hindi, Devanagari, or Hinglish. Keep names, brands, and technical terms accurate.'
     : managerLanguage === 'Hindi'
@@ -1126,9 +1125,20 @@ async function handleAutoReplyMessage(sock, message) {
       markAutoReplySeen();
       return;
     }
+    // The server adds the sender name exactly once. Remove a repeated leading
+    // copy from the AI response before styling and sending.
+    let cleanReply = String(rawReply || '').trim();
+    const plainSenderName = String(senderName || '').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    if (plainSenderName) {
+      const nameLength = plainSenderName.length;
+      for (let pass = 0; pass < 3; pass++) {
+        if (cleanReply.slice(0, nameLength).toLocaleLowerCase() !== plainSenderName.toLocaleLowerCase()) break;
+        cleanReply = cleanReply.slice(nameLength).replace(/^\\s*(?:जी|ji)?\\s*[,，:：—-]?\\s*/iu, '').trim();
+      }
+    }
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
     // The existing formatter uses nearby words and topic-specific emoji rules.
-    const emojiReadyReply = addContextualAutoReplyEmoji(rawReply, text);
+    const emojiReadyReply = addContextualAutoReplyEmoji(cleanReply, text);
     const reply = applyAutoReplyStyle(emojiReadyReply);
     // Add the actual WhatsApp display name when available; never invent a name.
     // Keep the name on its own line so the reply remains clear and personal.
