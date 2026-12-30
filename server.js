@@ -1618,7 +1618,12 @@ async function runFbaPostingCycle() {
       writeJsonArray(queueFile, queue);
     }
     job.sentGroups = Array.isArray(job.sentGroups) ? job.sentGroups : [];
-    const styled = applyPostingStyle(job.text, settings.postFormat); // Preserve Gemini's own topic-matched FBA emojis; no generic post-processor.
+    // FBA style references depend on real line breaks. The global N (Single Line Frame)
+    // formatter intentionally collapses whitespace, so never apply it to FBA posts.
+    const fbaFormat = String(settings.postFormat || '').trim().toUpperCase();
+    const styled = fbaFormat === 'N'
+      ? String(job.text ?? '').replace(/\\r\\n?/g, '\\n').trim()
+      : applyPostingStyle(job.text, settings.postFormat); // Preserve Gemini's own topic-matched FBA emojis.
     const messageText = composePostingCaption(styled, settings.fbaWatermarkEnabled ? settings.watermark : '');
     let failed = false;
     for (const groupId of groups) {
