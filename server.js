@@ -360,6 +360,9 @@ function applySelfChatFormat(text, mode) {
 const autoReplySeen = new Set();
 const autoReplyLastSent = new Map();
 const autoReplyInFlight = new Set();
+// Per-sender burst guard: at most one Auto Reply per sender per group in a rolling window.
+const autoReplySenderBurstUntil = new Map();
+const AUTO_REPLY_SENDER_BURST_WINDOW_MS = 60 * 1000;
 const autoReplyRecentReplies = []; // bounded in-memory history used only to avoid repetitive comments
 const autoReplyRecentEmojis = []; // prevent immediate repeats without permanently exhausting emoji choices
 const AUTO_REPLY_EMOJI_RULES = [
@@ -931,9 +934,14 @@ async function handleAutoReplyMessage(sock, message) {
   if (!key.id || autoReplySeen.has(seenKey)) return;
   const sender = String(key.participant || 'unknown');
   const cooldownKey = groupId + ':' + sender;
-  // Deduplicate and track work per message, not per sender. Per-sender locks
-  // and cooldowns dropped valid later posts from the same member.
-  // Outbound replies remain paced by the independent Auto Reply send queue.
+  // Suppress rapid repeat posting from the same member in the same group.
+  // This is a conservative one-reply-per-minute burst guard, not a global ban.
+  const burstUntil = autoReplySenderBurstUntil.get(cooldownKey) || 0;
+  if (Date.now() < burstUntil) {
+    addBotEvent('SPAM BURST SKIPPED', 'Repeated posts from the same sender are being rate-limited; no additional reply sent in this burst.');
+    return;
+  }
+  // Deduplicate work per message; sender burst guard above handles repeated posts.
   const inFlightKey = seenKey;
   if (autoReplyInFlight.has(inFlightKey)) {
     addBotEvent('REPLY SKIPPED', 'This message is already being processed.');
@@ -1023,6 +1031,12 @@ async function handleAutoReplyMessage(sock, message) {
     const reply = applyAutoReplyStyle(emojiReadyReply);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
+    autoReplySenderBurstUntil.set(cooldownKey, Date.now() + AUTO_REPLY_SENDER_BURST_WINDOW_MS);
+    if (autoReplySenderBurstUntil.size > 2000) {
+      const now = Date.now();
+      for (const [burstKey, until] of autoReplySenderBurstUntil) if (until <= now) autoReplySenderBurstUntil.delete(burstKey);
+      while (autoReplySenderBurstUntil.size > 1500) autoReplySenderBurstUntil.delete(autoReplySenderBurstUntil.keys().next().value);
+    }
     markAutoReplySeen();
     autoReplyRecentReplies.push(reply);
     if (autoReplyRecentReplies.length > 60) autoReplyRecentReplies.shift();
