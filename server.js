@@ -308,6 +308,34 @@ function applyPostingStyle(text, mode) {
   return FORMAT_LABELS[legacyFormat] ? applySelfChatFormat(value, legacyFormat) : value;
 }
 
+function transliterateLatinNameToHindi(value) {
+  const input = String(value || '').normalize('NFKC').trim();
+  if (!input || /[\\u0900-\\u097F]/u.test(input) || !/[A-Za-z]/.test(input)) return input;
+  const words = input.split(/(\\s+)/u);
+  const map = {
+    kh:'ख', gh:'घ', chh:'छ', ch:'च', jh:'झ', th:'थ', dh:'ध', ph:'फ', bh:'भ', sh:'श',
+    k:'क', g:'ग', c:'क', j:'ज', t:'त', d:'द', n:'न', p:'प', b:'ब', m:'म', y:'य', r:'र',
+    l:'ल', v:'व', w:'व', s:'स', h:'ह', f:'फ', z:'ज़', q:'क', x:'क्स',
+  };
+  const vowels = {aa:['आ','ा'], ai:['ऐ','ै'], au:['औ','ौ'], a:['अ',''], ee:['ई','ी'], ii:['ई','ी'],
+    oo:['ऊ','ू'], uu:['ऊ','ू'], e:['ए','े'], i:['इ','ि'], o:['ओ','ो'], u:['उ','ु']};
+  return words.map(word => {
+    if (!/[A-Za-z]/.test(word)) return word;
+    const lower = word.toLowerCase(); let out = ''; let i = 0; let hasConsonant = false;
+    while (i < lower.length) {
+      let matched = '';
+      for (const key of ['chh','kh','gh','ch','jh','th','dh','ph','bh','sh']) { if (lower.startsWith(key, i)) { matched = key; break; } }
+      if (matched) { out += (hasConsonant ? '' : '') + map[matched]; hasConsonant = true; i += matched.length; continue; }
+      const two = lower.slice(i, i + 2);
+      if (vowels[two]) { const v = vowels[two]; out += hasConsonant ? v[1] : v[0]; hasConsonant = false; i += 2; continue; }
+      const one = lower[i];
+      if (vowels[one]) { const v = vowels[one]; out += hasConsonant ? v[1] : v[0]; hasConsonant = false; i++; continue; }
+      if (map[one]) { out += map[one]; hasConsonant = true; i++; continue; }
+      out += word[i]; hasConsonant = false; i++;
+    }
+    return out;
+  }).join('');
+}
 function applyAutoReplyStyle(text) {
   const value = String(text ?? '');
   const manager = settings.fontManager && typeof settings.fontManager === 'object'
@@ -1054,11 +1082,13 @@ async function handleAutoReplyMessage(sock, message) {
   autoReplyInFlight.add(inFlightKey);
   try {
     addBotEvent('INCOMING', 'Message received in selected Auto Reply group.');
-    // Prefer the locally resolved WhatsApp contact label over pushName: pushName
-    // can be stale or abbreviated, while the contact record may contain the
-    // participant name shown in the group. Fall back to pushName only if absent.
-    const senderContact = sock.store?.contacts?.[sender] || {};
-    const senderNameCandidates = [senderContact.notify, senderContact.name, message.pushName]
+    // WhatsApp message.pushName is the sender's group display name. Prefer it;
+    // contact aliases are fallbacks because notify/name can be stale or unrelated.
+    const normalizeJid = value => String(value || '').replace(/:\\d+(?=@)/, '').trim();
+    const senderJid = normalizeJid(sender);
+    const contactMap = sock.store?.contacts || {};
+    const senderContact = contactMap[senderJid] || contactMap[sender] || {};
+    const senderNameCandidates = [message.pushName, senderContact.notify, senderContact.name]
       .map(value => String(value || '').normalize('NFKC').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim())
       .filter(value => value && !/^\\+?[0-9\\s().-]+$/.test(value));
     const senderName = (senderNameCandidates[0] || '').slice(0, 80);
@@ -1157,12 +1187,16 @@ async function handleAutoReplyMessage(sock, message) {
     const emojiReadyReply = addContextualAutoReplyEmoji(cleanReply, text);
     // Build the complete message first, then apply the selected style once to
     // both the sender name and reply so their font and formatting always match.
-    const displaySenderName = String(senderName || '')
+    const selectedReplyLanguage = ['Hindi', 'English', 'Hinglish'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
+    const displaySenderNameRaw = String(senderName || '')
       .replace(/[\\r\\n\\t]+/g, ' ')
       .replace(/\\s+/g, ' ')
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
+    const displaySenderName = selectedReplyLanguage === 'Hindi'
+      ? transliterateLatinNameToHindi(displaySenderNameRaw)
+      : displaySenderNameRaw;
     const unstyledReply = displaySenderName ? displaySenderName + ' जी, ' + emojiReadyReply : emojiReadyReply;
     const namedReply = applyAutoReplyStyle(unstyledReply);
     const reply = emojiReadyReply;
