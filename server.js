@@ -1551,8 +1551,8 @@ async function generateFbaContent() {
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
   const referenceRule = referenceText
-    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\\n' + referenceText.slice(0, 8000)
-      + '\\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. Use the reference as a STRICT FORMAT TEMPLATE: match its line count, line-by-line layout, line breaks, blank-line placement, approximate word count on each corresponding line, paragraph spacing, and setup-to-punchline placement as closely as possible. Preserve the same visual shape and pacing, not merely a generally similar style. If multiple examples are supplied, follow their most consistent shared layout; if one clear example is supplied, follow the layout of that example. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
+    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\n' + referenceText.slice(0, 8000)
+      + '\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. Use the reference as a STRICT FORMAT TEMPLATE: match its line count, line-by-line layout, line breaks, blank-line placement, approximate word count on each corresponding line, paragraph spacing, and setup-to-punchline placement as closely as possible. Preserve the same visual shape and pacing, not merely a generally similar style. If multiple examples are supplied, follow their most consistent shared layout; if one clear example is supplied, follow the layout of that example. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
     : ' No user style reference is saved; use the existing FBA style and formatting rules.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
@@ -1581,9 +1581,12 @@ async function generateFbaContent() {
       actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',')
     );
     if (!raw || raw.length < 12 || (referenceText ? raw.length > 4000 : raw.length > 500) || (!referenceText && nonEmptyLineCount > 4) || referenceLayoutMismatch) {
-      throw new Error(referenceText
-        ? 'FBA AI ने Reference Format के अनुसार स्वीकार्य Content नहीं दिया; इसे पोस्ट नहीं किया गया।'
-        : 'FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
+      lastDuplicate = raw.slice(0, 300);
+      lastRejectedReason = referenceLayoutMismatch
+        ? 'Reference layout mismatch: expected ' + expectedLineCount + ' physical lines and blank-line positions [' + expectedBlankLineIndexes.join(',') + '], received ' + outputLines.length + ' lines and blank-line positions [' + actualBlankLineIndexes.join(',') + ']. Return the same line layout, with visible newline characters.'
+        : 'Empty or out-of-range content length.';
+      console.warn('[FBA] Reference/format validation rejected; requesting a fresh formatted post (attempt ' + attempt + '/4).');
+      continue;
     }
     if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
     if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
