@@ -1511,7 +1511,7 @@ async function runContentPostingCycle() {
 
 
 app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
-app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
+app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';if(settings.fontManager&&typeof settings.fontManager==='object')settings.fontManager.language=settings.aiLanguage;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
 app.post('/api/manual/texts', (req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
@@ -2061,6 +2061,8 @@ app.put('/api/font-manager', (req, res) => {
     if (!['Hindi', 'English', 'Hinglish'].includes(language)) {
       return res.status(400).json({ ok: false, error: 'Choose Hindi, English, or Hinglish for the selected font.' });
     }
+    // Keep one shared language choice for Auto Reply and Font Manager.
+    settings.aiLanguage = language;
     settings.fontManager = {
       enabled: req.body?.enabled === true,
       fontId,
