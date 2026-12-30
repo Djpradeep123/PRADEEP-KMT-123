@@ -838,13 +838,14 @@ function getAutoReplyBurstFingerprint(message) {
     if (!wrapped || wrapped === body) break;
     body = wrapped;
   }
-  const text = String(getIncomingMessageText(message, body) || '')
+  const rawText = String(getIncomingMessageText(message, body) || '').trim();
+  const text = /^\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\]$/i.test(rawText) ? '' : rawText
     .normalize('NFKC')
     .toLocaleLowerCase()
     .replace(/[\u200b-\u200d\ufeff]/g, '')
     .replace(/[\p{P}\p{S}\s]+/gu, '');
   // Require enough actual text to avoid merging unrelated short reactions.
-  if (text.length >= 8 && !/^\[(?:photo|video)_post_without_caption\]$/i.test(text)) {
+  if (text.length >= 8) {
     return 'text:' + crypto.createHash('sha256').update(text).digest('hex');
   }
   // For repeated media without a caption, use WhatsApp's media hash when present.
