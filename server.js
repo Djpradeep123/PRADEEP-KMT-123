@@ -1562,11 +1562,11 @@ async function generateFbaContent() {
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
   const jokeStructurePatterns = [
-    { id: 'when-then', label: 'जब/तो setup-punch structure', test: text => /(?:^|[।.!?\\n])\\s*जब\\b[\\s\\S]{0,180}\\b(?:तो|तब)\\b/iu.test(text) },
-    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\\s\\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
-    { id: 'question-answer', label: 'सवाल-जवाब वाला जोक', test: text => /(?:क्यों|कैसे|कौन|क्या)[\\s\\S]{0,140}(?:जवाब|बोला|कहा|कहता|कहने लगा|उत्तर)/iu.test(text) },
-    { id: 'dialogue', label: 'पात्रों के संवाद वाला जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\\s:：—-]{0,20}[“"‘]/iu.test(text) },
-    { id: 'comparison', label: 'तुलना वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\\s\\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
+    { id: 'when-then', label: 'जब/तो setup-punch structure', test: text => /(?:^|[।.!?\n])\s*जब\b[\s\S]{0,180}\b(?:तो|तब)\b/iu.test(text) },
+    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\s\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
+    { id: 'question-answer', label: 'सवाल-जवाब वाला जोक', test: text => /(?:क्यों|कैसे|कौन|क्या)[\s\S]{0,140}(?:जवाब|बोला|कहा|कहता|कहने लगा|उत्तर)/iu.test(text) },
+    { id: 'dialogue', label: 'पात्रों के संवाद वाला जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\s:：—-]{0,20}[“"‘]/iu.test(text) },
+    { id: 'comparison', label: 'तुलना वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\s\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
   ];
   const recentJokeStructures = new Set(recentJokes.map(item => {
     const match = jokeStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
@@ -1590,13 +1590,13 @@ async function generateFbaContent() {
     'कम शब्दों में sharp, understated और याद रहने वाला punchline।'
   ];
   const shayariStructurePatterns = [
-    { id: 'night-longing', label: 'रात/याद/तन्हाई वाला भाव', test: text => /(?:रात|रातों|चाँदनी|तन्हाई|यादों|तेरी याद)[\\s\\S]{0,140}(?:दिल|आँख|खामोशी|इंतज़ार|नींद)/u.test(text) },
+    { id: 'night-longing', label: 'रात/याद/तन्हाई वाला भाव', test: text => /(?:रात|रातों|चाँदनी|तन्हाई|यादों|तेरी याद)[\s\S]{0,140}(?:दिल|आँख|खामोशी|इंतज़ार|नींद)/u.test(text) },
     { id: 'moon-stars', label: 'चाँद-सितारों की उपमा', test: text => /(?:चाँद|चाँदनी|सितारे|आसमान|फलक)/u.test(text) },
     { id: 'eyes-dreams', label: 'आँखों और ख्वाबों की imagery', test: text => /(?:आँख|नज़र|ख्वाब|सपने|पलकों)/u.test(text) },
     { id: 'journey-destination', label: 'रास्ता/मंज़िल/सफ़र की imagery', test: text => /(?:रास्ता|मंज़िल|सफ़र|मुसाफ़िर|कदम)/u.test(text) },
-    { id: 'heart-silence', label: 'दिल और खामोशी का भाव', test: text => /(?:दिल|धड़कन)[\\s\\S]{0,100}(?:खामोशी|लफ़्ज़|बयान|कहानी|आवाज़)/u.test(text) },
+    { id: 'heart-silence', label: 'दिल और खामोशी का भाव', test: text => /(?:दिल|धड़कन)[\s\S]{0,100}(?:खामोशी|लफ़्ज़|बयान|कहानी|आवाज़)/u.test(text) },
     { id: 'flowers-fragrance', label: 'फूल/खुशबू की imagery', test: text => /(?:फूल|गुलाब|खुशबू|कली|बहार)/u.test(text) },
-    { id: 'time-memories', label: 'वक़्त और यादों का भाव', test: text => /(?:वक़्त|समय|लम्हे|पल|यादें)[\\s\\S]{0,100}(?:बदल|गुज़र|ठहर|लौट|छूट)/u.test(text) },
+    { id: 'time-memories', label: 'वक़्त और यादों का भाव', test: text => /(?:वक़्त|समय|लम्हे|पल|यादें)[\s\S]{0,100}(?:बदल|गुज़र|ठहर|लौट|छूट)/u.test(text) },
     { id: 'wounds-healing', label: 'ज़ख्म/मरहम/दर्द की imagery', test: text => /(?:ज़ख्म|जख्म|मरहम|दर्द|घाव)/u.test(text) }
   ];
   const recentShayariStructures = new Set(recentShayari.map(item => {
@@ -1650,7 +1650,7 @@ async function generateFbaContent() {
     const lengthRule = referenceText
       ? ' STRICT FORMAT PRIORITY: match the supplied reference line count, blank-line positions, and approximate words per line. Keep the total word count within the reference-based target; do not expand a short example into a long story. '
       : ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. ';
-    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use this DISTINCT COMEDY APPROACH for this generation: ' + jokeApproach + '. Make the setup, situation, rhythm and punchline genuinely fit this approach. Do NOT default to a “जब X में Y करो, तो Z खुद ही…” construction, machine/object personification, or any repeated setup/punchline skeleton. Rotate comedy mechanisms across posts: do not keep using the same type of joke even when nouns and wording change. Never use a Santa-Banta template or stale stock joke. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use this DISTINCT COMEDY APPROACH for this generation: ' + jokeApproach + '. Make the setup, situation, rhythm and punchline genuinely fit this approach. Do NOT default to a “जब X में Y करो, तो Z खुद ही…” construction, machine/object personification, or any repeated setup/punchline skeleton. Rotate comedy mechanisms across posts: do not keep using the same type of joke even when nouns and wording change. Never use a Santa-Banta template or stale stock joke. For shayari, use this DISTINCT POETIC APPROACH for this generation: ' + shayariApproach + '. Build fresh imagery, emotional angle, rhythm and closing thought around it. Do NOT default to the same heart/longing/night, moon-stars, eyes-dreams, journey-destination or flower-fragrance imagery each time. Rotate the central poetic device and emotional perspective; do not merely swap nouns in the same two-line pattern. Keep it natural, relatable, original and emotionally credible, never forced or overly ornate. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
     let formattedRaw = raw.replace(/\r/g, '').trim();
@@ -1721,6 +1721,15 @@ async function generateFbaContent() {
         lastDuplicate = formattedRaw.slice(0, 300);
         lastRejectedReason = 'Repeated joke structure detected: ' + repeatedStructure.label + '. Use a genuinely different comedy mechanism, not a noun-swapped version.';
         console.warn('[FBA] Repeated joke structure rejected (' + repeatedStructure.id + '); requesting a different comedy mechanism (attempt ' + attempt + '/4).');
+        continue;
+      }
+    }
+    if (contentType === 'shayari') {
+      const repeatedStructure = repeatedShayariStructure(formattedRaw);
+      if (repeatedStructure) {
+        lastDuplicate = formattedRaw.slice(0, 300);
+        lastRejectedReason = 'Repeated Shayari imagery/structure detected: ' + repeatedStructure.label + '. Use a genuinely different poetic device and emotional angle, not a noun-swapped version.';
+        console.warn('[FBA] Repeated Shayari structure rejected (' + repeatedStructure.id + '); requesting a different poetic approach (attempt ' + attempt + '/4).');
         continue;
       }
     }
