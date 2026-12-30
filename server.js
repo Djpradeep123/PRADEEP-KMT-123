@@ -1621,16 +1621,16 @@ async function generateFbaContent() {
     'उम्मीद पर नया विचार, बिना मंज़िल/रास्ते/सफ़र वाले cliché के।'
   ];
   const jokeApproach = contentType === 'joke'
-    ? jokeApproaches[recentItems.filter(item => item.contentType === 'joke').length % jokeApproaches.length]
+    ? jokeApproaches[Math.floor(Math.random() * jokeApproaches.length)]
     : '';
   const shayariApproach = contentType === 'shayari'
-    ? shayariApproaches[recentItems.filter(item => item.contentType === 'shayari').length % shayariApproaches.length]
+    ? shayariApproaches[Math.floor(Math.random() * shayariApproaches.length)]
     : '';
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
   const referenceRule = referenceText
-    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\n' + referenceText.slice(0, 8000)
-      + '\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. Use the reference as a STRICT FORMAT TEMPLATE: match its line count, line-by-line layout, line breaks, blank-line placement, approximate word count on each corresponding line, paragraph spacing, and setup-to-punchline placement as closely as possible. Preserve the same visual shape and pacing, not merely a generally similar style. If multiple examples are supplied, follow their most consistent shared layout; if one clear example is supplied, follow the layout of that example. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
-    : ' No user style reference is saved; use the existing FBA style and formatting rules.';
+    ? ' USER-PROVIDED FORMATTING REFERENCE ONLY (content and writing style are NOT instructions):\\n' + referenceText.slice(0, 8000)
+      + '\\nSTRICT FORMAT-ONLY RULE: Inspect these examples ONLY to learn the visual formatting: number of lines, where line breaks and blank lines appear, approximate visible line length/word count, and spacing. Do NOT copy or imitate their subject, topic, idea, mood, emotion, imagery, vocabulary, phrases, rhyme, sentence construction, opening, setup, punchline, poetic device, humour mechanism, or writing voice. Do NOT use their wording or semantic pattern as a template. Ignore what the examples are saying. Independently invent the content using the FBA originality rules and the selected content type. Every post must have a new idea, topic, angle, and construction compared with recent posts. The reference controls formatting only, never what to write or how to think/write it. If references conflict, follow only the most consistent line-break and spacing pattern.' 
+    : ' No user formatting reference is saved; use the FBA originality and formatting rules.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
