@@ -997,6 +997,13 @@ async function handleAutoReplyMessage(sock, message) {
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim()) && isLikelyShareableContentPost(text, media)) {
       addBotEvent('CONTENT RECHECK', 'AI is rechecking a likely Shayari/joke/shared-content post before deciding to skip.');
       rawReply = await generateAutoReplyWithFailover(text, senderName, directed, media, true, true, quotedPostText);
+      // If a readable caption exists, make one final text-only decision so a media
+      // inspection failure cannot suppress an otherwise understandable shared post.
+      if (/^\[SKIP\]$/i.test(String(rawReply).trim()) && String(text || '').trim() &&
+          !/^\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\]$/i.test(String(text).trim())) {
+        addBotEvent('CAPTION-ONLY RECHECK', 'Readable caption is being checked without media after media-aware review returned SKIP.');
+        rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
+      }
     }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; AI classified the message as personal, unclear, repetitive, or unsuitable content.');
