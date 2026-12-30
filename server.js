@@ -822,14 +822,45 @@ function sendAutoReplyWhatsAppMessage(sock, ...args) {
   return task;
 }
 
-// Coalesce rapid consecutive posts from the same sender in the same group.
+// Suppress only repeated/near-identical spam posts from the same sender.
+// Distinct standalone posts (even when sent close together) must each be evaluated.
 const autoReplyBursts = new Map();
 const AUTO_REPLY_BURST_QUIET_MS = 3500;
+function getAutoReplyBurstFingerprint(message) {
+  let body = message?.message || {};
+  for (let depth = 0; depth < 5; depth++) {
+    const wrapped = body.ephemeralMessage?.message ||
+      body.viewOnceMessage?.message ||
+      body.viewOnceMessageV2?.message ||
+      body.viewOnceMessageV2Extension?.message ||
+      body.documentWithCaptionMessage?.message ||
+      body.deviceSentMessage?.message;
+    if (!wrapped || wrapped === body) break;
+    body = wrapped;
+  }
+  const text = String(getIncomingMessageText(message, body) || '')
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/[\\u200b-\\u200d\\ufeff]/g, '')
+    .replace(/[\\p{P}\\p{S}\\s]+/gu, '');
+  // Require enough actual text to avoid merging unrelated short reactions.
+  if (text.length >= 8 && !/^\\[(?:photo|video)_post_without_caption\\]$/i.test(text)) {
+    return 'text:' + crypto.createHash('sha256').update(text).digest('hex');
+  }
+  // For repeated media without a caption, use WhatsApp's media hash when present.
+  const media = body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage;
+  const mediaHash = media?.fileSha256;
+  if (mediaHash) {
+    const encoded = Buffer.isBuffer(mediaHash) ? mediaHash.toString('base64') : String(mediaHash);
+    return 'media:' + encoded;
+  }
+  return null;
+}
 function scoreAutoReplyBurstCandidate(message) {
   const body = message?.message || {};
   const text = String(getIncomingMessageText(message, body) || '').trim();
   const hasMedia = !!(body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage);
-  const words = text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
+  const words = text.match(/[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*/gu) || [];
   let score = Math.min(words.length, 35) + Math.min(text.length / 40, 8);
   if (hasMedia) score += 5;
   if (/[?？]/u.test(text)) score += 2;
@@ -843,20 +874,44 @@ function queueAutoReplyMessage(sock, message) {
   let burst = autoReplyBursts.get(burstKey);
   if (!burst) burst = { messages: [], timer: null, sock };
   burst.sock = sock;
-  burst.messages.push({ message, score: scoreAutoReplyBurstCandidate(message) });
-  if (burst.messages.length > 20) burst.messages.shift();
+  burst.messages.push({
+    message,
+    score: scoreAutoReplyBurstCandidate(message),
+    fingerprint: getAutoReplyBurstFingerprint(message)
+  });
   if (burst.timer) clearTimeout(burst.timer);
   burst.timer = setTimeout(() => {
     autoReplyBursts.delete(burstKey);
-    const best = burst.messages.reduce((winner, item) => !winner || item.score > winner.score ? item : winner, null);
-    if (!best) return;
-    void handleAutoReplyMessage(burst.sock, best.message).catch(error => {
-      console.error('[Auto Reply] Burst handler failed:', error.message);
-    });
+    const uniquePosts = [];
+    const repeated = new Map();
+    for (const item of burst.messages) {
+      // Posts without a reliable fingerprint are never merged or discarded.
+      if (!item.fingerprint) {
+        uniquePosts.push(item);
+        continue;
+      }
+      const previous = repeated.get(item.fingerprint);
+      if (!previous) {
+        repeated.set(item.fingerprint, item);
+        uniquePosts.push(item);
+      } else if (item.score > previous.score) {
+        const index = uniquePosts.indexOf(previous);
+        if (index >= 0) uniquePosts[index] = item;
+        repeated.set(item.fingerprint, item);
+      }
+    }
+    if (burst.messages.length > uniquePosts.length) {
+      addBotEvent('SPAM BURST FILTER', 'Repeated identical posts from one sender were reduced to one reply; distinct posts were preserved.');
+    }
+    // Preserve arrival order for distinct posts; the independent send queue paces them.
+    for (const item of uniquePosts) {
+      void handleAutoReplyMessage(burst.sock, item.message).catch(error => {
+        console.error('[Auto Reply] Burst handler failed:', error.message);
+      });
+    }
   }, AUTO_REPLY_BURST_QUIET_MS);
   autoReplyBursts.set(burstKey, burst);
 }
-
 async function handleAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
