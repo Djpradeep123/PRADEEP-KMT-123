@@ -1133,12 +1133,12 @@ async function handleAutoReplyMessage(sock, message) {
     // Add the actual WhatsApp display name when available; never invent a name.
     // Keep the name on its own line so the reply remains clear and personal.
     const displaySenderName = String(senderName || '')
-      .replace(/[\\r\\n\\t]+/g, ' ')
-      .replace(/\\s+/g, ' ')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
-    const namedReply = displaySenderName ? '*' + displaySenderName + ' जी*\\n' + reply : reply;
+    const namedReply = displaySenderName ? '*' + displaySenderName + ' जी*\n' + reply : reply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: namedReply }, { quoted: message });
     markAutoReplySeen();
