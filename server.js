@@ -1010,10 +1010,13 @@ async function handleAutoReplyMessage(sock, message) {
       markAutoReplySeen();
       return;
     }
-    // Apply the configured percentage only after the message passes relevance/skip checks.
+    // User requested every eligible post in selected Auto Reply groups to receive a reply.
+    // Keep the dashboard percentage setting for compatibility, but do not randomly
+    // drop a message that AI has already classified as eligible. The send queue below
+    // continues to pace replies conservatively (10 seconds between sends).
     const replyPercentage = Math.max(0, Math.min(100, Number(settings.autoReplyPercentage ?? 100)));
-    if (replyPercentage <= 0 || (replyPercentage < 100 && Math.random() * 100 >= replyPercentage)) {
-      addBotEvent('REPLY SKIPPED', 'Eligible message skipped by the configured reply percentage.');
+    if (replyPercentage <= 0) {
+      addBotEvent('REPLY SKIPPED', 'Auto Reply percentage is set to 0; no replies are permitted.');
       markAutoReplySeen();
       return;
     }
