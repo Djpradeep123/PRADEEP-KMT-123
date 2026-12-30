@@ -1439,7 +1439,34 @@ let fbaPostingBusy = false;
 const FBA_RECENT_FILE = path.join(DATA_DIR, 'fba-recent.json');
 let fbaRecent = readJsonArray(FBA_RECENT_FILE);
 function normalizeFbaText(value) {
-  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
+  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\\s\\p{P}\\p{S}]+/gu, ' ').trim();
+}
+function getFbaSimilarityTokens(value) {
+  return normalizeFbaText(value).split(/\\s+/u).filter(token => token.length > 1 && !/^(है|हैं|था|थी|थे|और|की|का|के|को|से|में|पर|जो|वो|यह|ये|एक|तो|ही|भी|ने|कि|हूँ|हो|the|and|for|with|that|this|you|are|was|were)$/u.test(token));
+}
+function getFbaShingles(tokens, size = 3) {
+  const result = new Set();
+  for (let i = 0; i <= tokens.length - size; i++) result.add(tokens.slice(i, i + size).join(' '));
+  return result;
+}
+function getFbaSetSimilarity(left, right) {
+  if (!left.size || !right.size) return 0;
+  let shared = 0;
+  for (const value of left) if (right.has(value)) shared++;
+  return shared / (left.size + right.size - shared);
+}
+function isFbaNearDuplicate(candidate, history) {
+  const tokens = getFbaSimilarityTokens(candidate);
+  const shingles = getFbaShingles(tokens, 3);
+  if (tokens.length < 5) return true;
+  for (const item of history) {
+    const previous = getFbaSimilarityTokens(item.text);
+    if (previous.length < 5) continue;
+    const wordSimilarity = getFbaSetSimilarity(new Set(tokens), new Set(previous));
+    const shingleSimilarity = getFbaSetSimilarity(shingles, getFbaShingles(previous, 3));
+    if (wordSimilarity >= 0.48 || shingleSimilarity >= 0.30) return true;
+  }
+  return false;
 }
 async function generateFbaContent() {
   const activeGemini = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
@@ -1448,24 +1475,25 @@ async function generateFbaContent() {
   const languageRule = language === 'Hindi' ? 'Write only natural Hindi in Devanagari.' : language === 'Hinglish' ? 'Write natural Hinglish using Roman Hindi mixed with English. Do not use Devanagari.' : 'Write only natural English.';
   // Check the full retained history, not just the prompt's short recent sample.
   const recentItems = fbaRecent.slice(-100);
-  const recent = recentItems.slice(-40).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 350)).join('\n');
-  const recentKeys = new Set(recentItems.map(item => normalizeFbaText(item.text)).filter(Boolean));
+  const recent = recentItems.slice(-60).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 350)).join('\n');
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
   let lastDuplicate = '';
+  let lastRejectedReason = '';
   // A duplicate is a generation-quality failure, not a reason to retry the same item forever.
   // Make a small number of fresh attempts with stronger novelty guidance before returning control.
   for (let attempt = 1; attempt <= 4; attempt++) {
-    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates and do not repeat or lightly rephrase these recent posts:\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected as a duplicate. Create a completely different idea, setup, imagery, wording and punchline; do not paraphrase it: ' + lastDuplicate : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected because it was too similar. Do not reuse its structure or idea. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
     if (!raw || raw.length < 12 || raw.length > 500 || raw.split(/\r?\n/).filter(line => line.trim()).length > 4) throw new Error('FBA AI ने खाली, बहुत लंबा या 4 लाइन से अधिक Content दिया; इसे पोस्ट नहीं किया गया।');
     if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
     if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
     const key = normalizeFbaText(raw);
-    if (!key || recentKeys.has(key)) {
+    if (!key || recentItems.some(item => normalizeFbaText(item.text) === key) || isFbaNearDuplicate(raw, recentItems)) {
       lastDuplicate = raw.slice(0, 300);
+      lastRejectedReason = 'Exact or structural similarity detected against recent FBA history.';
       console.warn('[FBA] Duplicate generation rejected; requesting fresh content (attempt ' + attempt + '/4).');
       continue;
     }
