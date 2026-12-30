@@ -844,17 +844,24 @@ function getAutoReplyBurstFingerprint(message) {
     .toLocaleLowerCase()
     .replace(/[\u200b-\u200d\ufeff]/g, '')
     .replace(/[\p{P}\p{S}\s]+/gu, '');
-  // Require enough actual text to avoid merging unrelated short reactions.
+  const media = body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage;
+  const mediaHash = media?.fileSha256;
+  const encodedMediaHash = mediaHash
+    ? (Buffer.isBuffer(mediaHash) ? mediaHash.toString('base64') : String(mediaHash))
+    : '';
+  // Text-only duplicates can be merged by normalized text. For media posts,
+  // include the actual media hash so two different photos/videos with the same
+  // caption are never mistaken for spam. If WhatsApp supplies no media hash,
+  // preserve each media message instead of risking a false duplicate.
   if (text.length >= 8) {
+    if (media) {
+      if (!encodedMediaHash) return null;
+      return 'media+text:' + crypto.createHash('sha256').update(text + '\\0' + encodedMediaHash).digest('hex');
+    }
     return 'text:' + crypto.createHash('sha256').update(text).digest('hex');
   }
   // For repeated media without a caption, use WhatsApp's media hash when present.
-  const media = body.imageMessage || body.videoMessage || body.stickerMessage || body.documentMessage;
-  const mediaHash = media?.fileSha256;
-  if (mediaHash) {
-    const encoded = Buffer.isBuffer(mediaHash) ? mediaHash.toString('base64') : String(mediaHash);
-    return 'media:' + encoded;
-  }
+  if (encodedMediaHash) return 'media:' + encodedMediaHash;
   return null;
 }
 function scoreAutoReplyBurstCandidate(message) {
