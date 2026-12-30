@@ -1621,10 +1621,10 @@ async function generateFbaContent() {
     'उम्मीद पर नया विचार, बिना मंज़िल/रास्ते/सफ़र वाले cliché के।'
   ];
   const jokeApproach = contentType === 'joke'
-    ? jokeApproaches[recentJokes.length % jokeApproaches.length]
+    ? jokeApproaches[recentItems.filter(item => item.contentType === 'joke').length % jokeApproaches.length]
     : '';
   const shayariApproach = contentType === 'shayari'
-    ? shayariApproaches[recentShayari.length % shayariApproaches.length]
+    ? shayariApproaches[recentItems.filter(item => item.contentType === 'shayari').length % shayariApproaches.length]
     : '';
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
   const referenceRule = referenceText
