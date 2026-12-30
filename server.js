@@ -1553,6 +1553,42 @@ async function generateFbaContent() {
   // Check the full retained history, not just the prompt's short recent sample.
   const recentItems = fbaRecent.slice(-100);
   const recent = recentItems.slice(-60).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 350)).join('\n');
+  // Identify repeated joke skeletons, not just repeated words. This prevents
+  // harmless noun-swaps from passing as fresh jokes (e.g. "when X machine..."
+  // followed by an object/personification punchline).
+  const recentJokes = recentItems.filter(item => item.contentType === 'joke').slice(-12);
+  const jokeStructurePatterns = [
+    { id: 'when-then', label: 'जब/जबकि setup followed by तो/तब punchline', test: text => /(?:^|[।.!?\\n])\\s*जब\\b[\\s\\S]{0,180}\\b(?:तो|तब)\\b/iu.test(text) },
+    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह काम करते दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\\s\\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
+    { id: 'question-answer', label: 'सवाल-जवाब वाला जोक', test: text => /(?:क्यों|कैसे|कौन|क्या)[\\s\\S]{0,140}(?:जवाब|बोला|कहा|कहता|कहने लगा|उत्तर)/iu.test(text) },
+    { id: 'dialogue', label: 'दो पात्रों के संवाद पर आधारित जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\\s:：—-]{0,20}[“"‘]/iu.test(text) },
+    { id: 'comparison', label: 'तुलना या उपमा वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\\s\\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
+  ];
+  const recentJokeStructures = new Set(recentJokes.map(item => {
+    const match = jokeStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
+    return match?.id || '';
+  }).filter(Boolean));
+  const repeatedJokeStructure = text => {
+    const matches = jokeStructurePatterns.filter(pattern => pattern.test(String(text || '')));
+    return matches.find(pattern => recentJokeStructures.has(pattern.id)) || null;
+  };
+  const jokeApproaches = [
+    'रोजमर्रा की छोटी सामाजिक observation: किसी आम आदत की अनपेक्षित लेकिन सटीक मजेदार सच्चाई।',
+    'गलतफहमी का जोक: दो अर्थों वाले शब्द या स्थिति से स्वाभाविक उलटफेर, बिना जबरन सवाल-जवाब।',
+    'situational irony: पात्र की योजना और असल नतीजे के बीच चतुर विरोधाभास।',
+    'छोटी कहानी वाला जोक: 2–3 वाक्यों में एक अलग परिस्थिति और आखिरी वाक्य में अप्रत्याशित मोड़।',
+    'शब्दों का खेल: भाषा की स्वाभाविक ambiguity या मुहावरे से साफ, समझ आने वाला punch।',
+    'self-observation: अपनी ही आदत या रोजमर्रा की उलझन पर हल्का, relatable humour; किसी व्यक्ति को नीचा न दिखाएँ।',
+    'deadpan humour: बिल्कुल गंभीर अंदाज़ में कही गई बेतुकी लेकिन चतुर बात।',
+    'unexpected reversal: शुरुआत में एक उम्मीद बने और अंत में बिल्कुल अलग, logical twist निकले।',
+    'social observation: परिवार, दोस्ती, पढ़ाई, फोन, समय या रोजमर्रा की जिंदगी पर नया angle; पिछली पोस्ट के विषय को न दोहराएँ।',
+    'clever exaggeration: छोटी बात को मजेदार ढंग से बढ़ाएँ, पर वही पुराना machine/object-personification formula नहीं।',
+    'एक छोटी घटना का comic detail: punch किसी छोटी, पहचानने योग्य बारीकी से निकले, न कि random object से।',
+    'understated wit: कम शब्दों में sharp, natural और याद रह जाने वाला punchline।'
+  ];
+  const jokeApproach = contentType === 'joke'
+    ? jokeApproaches[(recentJokes.length + attemptSafeJokeOffset(recentJokes)) % jokeApproaches.length]
+    : '';
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
