@@ -1483,10 +1483,10 @@ let fbaPostingBusy = false;
 const FBA_RECENT_FILE = path.join(DATA_DIR, 'fba-recent.json');
 let fbaRecent = readJsonArray(FBA_RECENT_FILE);
 function normalizeFbaText(value) {
-  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\\s\\p{P}\\p{S}]+/gu, ' ').trim();
+  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
 }
 function getFbaSimilarityTokens(value) {
-  return normalizeFbaText(value).split(/\\s+/u).filter(token => token.length > 1 && !/^(है|हैं|था|थी|थे|और|की|का|के|को|से|में|पर|जो|वो|यह|ये|एक|तो|ही|भी|ने|कि|हूँ|हो|the|and|for|with|that|this|you|are|was|were)$/u.test(token));
+  return normalizeFbaText(value).split(/\s+/u).filter(token => token.length > 1 && !/^(है|हैं|था|थी|थे|और|की|का|के|को|से|में|पर|जो|वो|यह|ये|एक|तो|ही|भी|ने|कि|हूँ|हो|the|and|for|with|that|this|you|are|was|were)$/u.test(token));
 }
 function getFbaShingles(tokens, size = 3) {
   const result = new Set();
@@ -1502,7 +1502,8 @@ function getFbaSetSimilarity(left, right) {
 function isFbaNearDuplicate(candidate, history) {
   const tokens = getFbaSimilarityTokens(candidate);
   const shingles = getFbaShingles(tokens, 3);
-  if (tokens.length < 5) return true;
+  // Short valid posts are not duplicates merely because they contain fewer than five tokens.
+  if (tokens.length < 5) return false;
   for (const item of history) {
     const previous = getFbaSimilarityTokens(item.text);
     if (previous.length < 5) continue;
