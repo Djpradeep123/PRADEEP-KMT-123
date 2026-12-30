@@ -583,8 +583,9 @@ function isLikelyShareableContentPost(text, media = null) {
   if (!value) return !!(media?.data && media?.mimeType);
   if (isClearlyPersonalChatMessage(value)) return false;
   const words = value.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) || [];
-  // Short standalone quotes, Shayari, captions and decorative/romanized posts
-  // must still receive a content re-check instead of being lost to a word limit.
+  // A single meaningful word/line can itself be a standalone quote, Shayari,
+  // joke punchline, caption, or decorative/romanized post. Never impose a
+  // minimum length before the content-aware recheck.
   return words.length >= 1;
 }
 function isBotPrivateInfoRequest(text) {
@@ -914,8 +915,9 @@ async function handleAutoReplyMessage(sock, message) {
   if (!allowedGroups.includes(groupId)) return;
   const text = getIncomingMessageText(message, body);
   const quotedPostText = hasReplyContext ? getIncomingMessageText({ message: context.quotedMessage || {} }, context.quotedMessage || {}) : '';
-  const hasImage = !!body.imageMessage;
-  const hasVideo = !!body.videoMessage;
+  const documentMime = String(body.documentMessage?.mimetype || '').split(';')[0].toLowerCase();
+  const hasImage = !!body.imageMessage || !!body.stickerMessage || (documentMime.startsWith('image/') && !!body.documentMessage);
+  const hasVideo = !!body.videoMessage || (documentMime.startsWith('video/') && !!body.documentMessage);
   if (!text && !hasImage && !hasVideo) return;
   // Deterministically ignore unmistakable personal-chat fillers before AI.
   // Standalone content posts (including short quotes/captions and media) remain eligible.
@@ -955,7 +957,7 @@ async function handleAutoReplyMessage(sock, message) {
         const mediaBuffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
         if (mediaBuffer.length && mediaBuffer.length <= 20 * 1024 * 1024) {
           if (hasImage) {
-            const mimeType = String(body.imageMessage?.mimetype || 'image/jpeg').split(';')[0];
+            const mimeType = String(body.imageMessage?.mimetype || body.stickerMessage?.mimetype || body.documentMessage?.mimetype || 'image/jpeg').split(';')[0].toLowerCase();
             if (/^image\/(jpeg|png|webp|gif)$/.test(mimeType)) media = { data: mediaBuffer, mimeType };
           } else {
             const dir = path.join(TEMP_UPLOAD_DIR, 'reply-video-' + crypto.randomUUID());
