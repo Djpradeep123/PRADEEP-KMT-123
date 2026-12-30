@@ -1557,41 +1557,75 @@ async function generateFbaContent() {
   // harmless noun-swaps from passing as fresh jokes (e.g. "when X machine..."
   // followed by an object/personification punchline).
   const recentJokes = recentItems.filter(item => item.contentType === 'joke').slice(-12);
+  const recentShayari = recentItems.filter(item => item.contentType === 'shayari').slice(-12);
+  const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
+  const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
+  const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
   const jokeStructurePatterns = [
-    { id: 'when-then', label: 'जब/जबकि setup followed by तो/तब punchline', test: text => /(?:^|[।.!?\\n])\\s*जब\\b[\\s\\S]{0,180}\\b(?:तो|तब)\\b/iu.test(text) },
-    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह काम करते दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\\s\\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
+    { id: 'when-then', label: 'जब/तो setup-punch structure', test: text => /(?:^|[।.!?\\n])\\s*जब\\b[\\s\\S]{0,180}\\b(?:तो|तब)\\b/iu.test(text) },
+    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\\s\\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
     { id: 'question-answer', label: 'सवाल-जवाब वाला जोक', test: text => /(?:क्यों|कैसे|कौन|क्या)[\\s\\S]{0,140}(?:जवाब|बोला|कहा|कहता|कहने लगा|उत्तर)/iu.test(text) },
-    { id: 'dialogue', label: 'दो पात्रों के संवाद पर आधारित जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\\s:：—-]{0,20}[“"‘]/iu.test(text) },
-    { id: 'comparison', label: 'तुलना या उपमा वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\\s\\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
+    { id: 'dialogue', label: 'पात्रों के संवाद वाला जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\\s:：—-]{0,20}[“"‘]/iu.test(text) },
+    { id: 'comparison', label: 'तुलना वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\\s\\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
   ];
   const recentJokeStructures = new Set(recentJokes.map(item => {
     const match = jokeStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
     return match?.id || '';
   }).filter(Boolean));
-  const repeatedJokeStructure = text => {
-    const matches = jokeStructurePatterns.filter(pattern => pattern.test(String(text || '')));
-    return matches.find(pattern => recentJokeStructures.has(pattern.id)) || null;
-  };
+  const repeatedJokeStructure = text => jokeStructurePatterns.find(pattern =>
+    recentJokeStructures.has(pattern.id) && pattern.test(String(text || ''))
+  ) || null;
   const jokeApproaches = [
-    'रोजमर्रा की छोटी सामाजिक observation: किसी आम आदत की अनपेक्षित लेकिन सटीक मजेदार सच्चाई।',
-    'गलतफहमी का जोक: दो अर्थों वाले शब्द या स्थिति से स्वाभाविक उलटफेर, बिना जबरन सवाल-जवाब।',
-    'situational irony: पात्र की योजना और असल नतीजे के बीच चतुर विरोधाभास।',
-    'छोटी कहानी वाला जोक: 2–3 वाक्यों में एक अलग परिस्थिति और आखिरी वाक्य में अप्रत्याशित मोड़।',
-    'शब्दों का खेल: भाषा की स्वाभाविक ambiguity या मुहावरे से साफ, समझ आने वाला punch।',
-    'self-observation: अपनी ही आदत या रोजमर्रा की उलझन पर हल्का, relatable humour; किसी व्यक्ति को नीचा न दिखाएँ।',
-    'deadpan humour: बिल्कुल गंभीर अंदाज़ में कही गई बेतुकी लेकिन चतुर बात।',
-    'unexpected reversal: शुरुआत में एक उम्मीद बने और अंत में बिल्कुल अलग, logical twist निकले।',
-    'social observation: परिवार, दोस्ती, पढ़ाई, फोन, समय या रोजमर्रा की जिंदगी पर नया angle; पिछली पोस्ट के विषय को न दोहराएँ।',
-    'clever exaggeration: छोटी बात को मजेदार ढंग से बढ़ाएँ, पर वही पुराना machine/object-personification formula नहीं।',
-    'एक छोटी घटना का comic detail: punch किसी छोटी, पहचानने योग्य बारीकी से निकले, न कि random object से।',
-    'understated wit: कम शब्दों में sharp, natural और याद रह जाने वाला punchline।'
+    'रोजमर्रा की छोटी सामाजिक observation से निकला सटीक मज़ाक।',
+    'दो अर्थों या गलतफहमी से पैदा हुआ स्वाभाविक उलटफेर, बिना जबरन सवाल-जवाब।',
+    'situational irony: योजना और नतीजे के बीच चतुर विरोधाभास।',
+    '2–3 वाक्यों की छोटी घटना, जिसका आखिरी वाक्य अप्रत्याशित मोड़ दे।',
+    'भाषा, मुहावरे या शब्दों की ambiguity पर आधारित साफ wordplay।',
+    'अपनी ही आदत या रोजमर्रा की उलझन पर relatable self-observation।',
+    'deadpan humour: गंभीर अंदाज़ में कही गई बेतुकी लेकिन चतुर बात।',
+    'unexpected reversal: शुरुआत की उम्मीद का logical लेकिन अनपेक्षित उलट जाना।',
+    'परिवार, दोस्ती, पढ़ाई या समय पर नया social observation angle।',
+    'clever exaggeration: छोटी बात का मजेदार बढ़ाव, बिना वस्तु/मशीन को इंसान बनाने के।',
+    'किसी छोटी पहचानने योग्य बारीकी से निकला comic detail।',
+    'कम शब्दों में sharp, understated और याद रहने वाला punchline।'
+  ];
+  const shayariStructurePatterns = [
+    { id: 'night-longing', label: 'रात/याद/तन्हाई वाला भाव', test: text => /(?:रात|रातों|चाँदनी|तन्हाई|यादों|तेरी याद)[\\s\\S]{0,140}(?:दिल|आँख|खामोशी|इंतज़ार|नींद)/u.test(text) },
+    { id: 'moon-stars', label: 'चाँद-सितारों की उपमा', test: text => /(?:चाँद|चाँदनी|सितारे|आसमान|फलक)/u.test(text) },
+    { id: 'eyes-dreams', label: 'आँखों और ख्वाबों की imagery', test: text => /(?:आँख|नज़र|ख्वाब|सपने|पलकों)/u.test(text) },
+    { id: 'journey-destination', label: 'रास्ता/मंज़िल/सफ़र की imagery', test: text => /(?:रास्ता|मंज़िल|सफ़र|मुसाफ़िर|कदम)/u.test(text) },
+    { id: 'heart-silence', label: 'दिल और खामोशी का भाव', test: text => /(?:दिल|धड़कन)[\\s\\S]{0,100}(?:खामोशी|लफ़्ज़|बयान|कहानी|आवाज़)/u.test(text) },
+    { id: 'flowers-fragrance', label: 'फूल/खुशबू की imagery', test: text => /(?:फूल|गुलाब|खुशबू|कली|बहार)/u.test(text) },
+    { id: 'time-memories', label: 'वक़्त और यादों का भाव', test: text => /(?:वक़्त|समय|लम्हे|पल|यादें)[\\s\\S]{0,100}(?:बदल|गुज़र|ठहर|लौट|छूट)/u.test(text) },
+    { id: 'wounds-healing', label: 'ज़ख्म/मरहम/दर्द की imagery', test: text => /(?:ज़ख्म|जख्म|मरहम|दर्द|घाव)/u.test(text) }
+  ];
+  const recentShayariStructures = new Set(recentShayari.map(item => {
+    const match = shayariStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
+    return match?.id || '';
+  }).filter(Boolean));
+  const repeatedShayariStructure = text => shayariStructurePatterns.find(pattern =>
+    recentShayariStructures.has(pattern.id) && pattern.test(String(text || ''))
+  ) || null;
+  const shayariApproaches = [
+    'प्रकृति के किसी छोटे दृश्य से जीवन का नया अर्थ निकालें; चाँद-सितारे या फूलों की घिसी imagery नहीं।',
+    'आत्मसम्मान और अपनी सीमाएँ पहचानने पर शांत, मौलिक विचार।',
+    'दो पीढ़ियों या दो नज़रियों के फर्क से निकला भावपूर्ण विचार।',
+    'किसी रोजमर्रा की छोटी वस्तु/घटना में छिपा मानवीय अर्थ।',
+    'समय के बजाय चुनाव और उनके परिणाम पर नया poetic angle।',
+    'दोस्ती या भरोसे पर बिना दिल-धड़कन/यादों के clichés के सच्चा भाव।',
+    'अनकही बात को किसी अलग, ठोस imagery से व्यक्त करें।',
+    'संघर्ष के बाद मिली समझ पर संयमित, गैर-उपदेशात्मक शायरी।',
+    'हासिल करने से ज्यादा छोड़ देने या स्वीकार करने की परिपक्वता।',
+    'बारिश, मिट्टी, नदी या मौसम के किसी एक दृश्य से अलग विचार।',
+    'छोटी खुशी या साधारण पल की अहमियत पर ताज़ा दृष्टिकोण।',
+    'उम्मीद पर नया विचार, बिना मंज़िल/रास्ते/सफ़र वाले cliché के।'
   ];
   const jokeApproach = contentType === 'joke'
     ? jokeApproaches[recentJokes.length % jokeApproaches.length]
     : '';
-  const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
-  const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
-  const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
+  const shayariApproach = contentType === 'shayari'
+    ? shayariApproaches[recentShayari.length % shayariApproaches.length]
+    : '';
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
   const referenceRule = referenceText
     ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\n' + referenceText.slice(0, 8000)
