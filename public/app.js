@@ -378,7 +378,7 @@ $('#shayari-file').addEventListener('change', async (event) => {
   event.target.value = '';
 });
 async function uploadManualPhotos(fileList) {
-  const files = [...fileList].filter((file) => file.type.startsWith('image/'));
+  const files = [...fileList].filter((file) => /^image\//i.test(String(file.type || '')) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(String(file.name || '')));
   if (!files.length) return;
   const info = $('#manual-photo-info');
   info.textContent = 'Uploading ' + files.length + ' photo(s)…';
