@@ -845,19 +845,20 @@ async function handleAutoReplyMessage(sock, message) {
   // Find contextInfo across supported message types, including wrapped/caption variants.
   const contextQueue = [body];
   const visitedContextNodes = new Set();
-  let context = {};
+  const contextCandidates = [];
   while (contextQueue.length && visitedContextNodes.size < 80) {
     const node = contextQueue.shift();
     if (!node || typeof node !== 'object' || visitedContextNodes.has(node)) continue;
     visitedContextNodes.add(node);
-    if (node.contextInfo && typeof node.contextInfo === 'object') {
-      context = node.contextInfo;
-      break;
-    }
+    if (node.contextInfo && typeof node.contextInfo === 'object') contextCandidates.push(node.contextInfo);
     for (const value of Object.values(node)) {
       if (value && typeof value === 'object') contextQueue.push(value);
     }
   }
+  // Prefer the actual quoted-message context over empty wrapper contextInfo objects.
+  const context = contextCandidates.find(item =>
+    item.stanzaId || item.quotedMessage || item.participant || (Array.isArray(item.mentionedJid) && item.mentionedJid.length)
+  ) || contextCandidates[0] || {};
   const normalizeJid = jid => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g,'');
   const botJids = [sock.user?.id, sock.user?.lid].filter(Boolean).map(String);
   const botIds = botJids.map(normalizeJid).filter(Boolean);
@@ -891,7 +892,9 @@ async function handleAutoReplyMessage(sock, message) {
   // treat context.remoteJid as the quoted author: it normally identifies the group.
   const quotedSenderCandidates = [
     context.participant,
-    context.quotedMessage?.key?.participant
+    context.quotedMessage?.key?.participant,
+    context.quotedMessage?.participant,
+    context.quotedMessage?.key?.remoteJid
   ].filter(Boolean);
   const quotedStanzaId = String(context.stanzaId || context.quotedMessage?.key?.id || '');
   const quotedFbaPost = hasReplyContext && quotedStanzaId && fbaSentMessageIds.some(item =>
