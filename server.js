@@ -2043,15 +2043,17 @@ app.get('/api/whatsapp/status', async (_req, res) => {
   if (liveUser?.id) {
     const rawId = String(liveUser.id);
     const phone = rawId.split('@')[0].split(':')[0].replace(/\D/g, '');
-    // Return the live socket state immediately. Profile-picture lookup is
-    // optional and must never delay or break the connection-status response.
+    let profilePic = waStatus.profilePic || null;
+    if (!profilePic) {
+      try { profilePic = await waSocket.profilePictureUrl(rawId, 'image'); } catch {}
+    }
     waStatus = {
       ...waStatus,
       connected: true,
       state: 'connected',
       phone: phone || waStatus.phone || null,
       name: liveUser.name || liveUser.verifiedName || liveUser.notify || waStatus.name || 'WhatsApp account',
-      profilePic: waStatus.profilePic || null,
+      profilePic,
       lastSeen: waStatus.lastSeen || new Date().toISOString(),
       lastError: null
     };
@@ -2099,22 +2101,19 @@ async function connectWhatsAppForPairing(phoneNumber) {
         bindGroupsToWhatsAppAccount(sock.user?.id, requestedPairingPhone);
         requestedPairingPhone = null;
         waHealth.connectedSince=Date.now();
-        // Mark the socket connected before optional profile-picture lookup.
+        let profilePic = null;
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
         waSocket = sock;
         waStatus = {
-          ...waStatus,
           connected: true,
           state: 'connected',
           phone: sock.user?.id?.split(':')[0] || phoneNumber,
           name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic,
           lastSeen: new Date().toISOString(),
           lastError: null
         };
         console.log('[WhatsApp] Connection opened successfully.');
-        try {
-          const profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
-          if (waSocket === sock && waStatus.connected) waStatus = { ...waStatus, profilePic };
-        } catch {}
       } else if (connection === 'close') {
         waHealth.reconnects++;waHealth.connectedSince=null;waHealth.lastDisconnect=new Date().toISOString();
         const code = lastDisconnect?.error?.output?.statusCode;
@@ -2124,9 +2123,7 @@ async function connectWhatsAppForPairing(phoneNumber) {
           : `WhatsApp closed the connection: ${reason}`;
         console.error('[WhatsApp] connection closed:', message);
 
-        // Ignore late close events from a socket that has already been replaced.
-        if (waSocket !== sock) return;
-        waSocket = null;
+        if (waSocket === sock) waSocket = null;
         if (code === DisconnectReason.restartRequired && !reconnecting) {
           reconnecting = true;
           waStatus = { connected: false, state: 'reconnecting', phone: phoneNumber, lastError: null };
@@ -2279,28 +2276,23 @@ async function restoreWhatsAppSession() {
         restoreAttempt = 0;
         networkRecoveryPending = false;
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-        // Publish connected state immediately; profile pictures are optional.
+        let profilePic = null;
+        try { profilePic = await sock.profilePictureUrl(sock.user?.id, 'image'); } catch {}
         waStatus = {
-          ...waStatus,
           connected: true,
           state: 'connected',
           phone: sock.user?.id?.split(':')[0] || null,
           name: sock.user?.name || sock.user?.verifiedName || sock.user?.notify || 'WhatsApp account',
+          profilePic,
           lastSeen: new Date().toISOString(),
           lastError: null
         };
         console.log('[WhatsApp] Saved session restored and connected.');
-        try {
-          const profilePic = await sock.profilePictureUrl(sock.user?.id, 'image');
-          if (waSocket === sock && waStatus.connected) waStatus = { ...waStatus, profilePic };
-        } catch {}
       } else if (connection === 'close') {
         waHealth.reconnects++;waHealth.connectedSince=null;waHealth.lastDisconnect=new Date().toISOString();
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || lastDisconnect?.error?.toString?.() || 'No additional reason supplied';
-        // Ignore stale close events so an old socket cannot mark a newer one offline.
-        if (waSocket !== sock) return;
-        waSocket = null;
+        if (waSocket === sock) waSocket = null;
         const message = `WhatsApp connection closed${code ? ` (status ${code})` : ''}: ${reason}`;
         // Network loss (408), stream restart (515), and other transient errors
         // must retry. Only an explicit WhatsApp logout (401) requires relinking.
