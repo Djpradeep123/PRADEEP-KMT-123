@@ -557,8 +557,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 
 app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
-function getIncomingMessageText(message) {
-  const body = message?.message || {};
+function getIncomingMessageText(message, unwrappedBody = null) {
+  const body = unwrappedBody && typeof unwrappedBody === 'object' ? unwrappedBody : (message?.message || {});
   const caption = String(body.conversation || body.extendedTextMessage?.text || body.imageMessage?.caption || body.videoMessage?.caption || body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText || body.listResponseMessage?.title || '').trim();
   if (caption) return caption.slice(0, 3000);
   if (body.imageMessage) return '[PHOTO_POST_WITHOUT_CAPTION]';
@@ -588,7 +588,7 @@ function isLikelyShareableContentPost(text, media = null) {
   const hasQuotePunctuation = /[.!?।॥…:]/u.test(value);
   // Short but clearly expressive captions/quotes should also get a safe re-check.
   if (words.length >= 3 && (hasEmoji || hasMultipleLines || hasQuotePunctuation)) return true;
-  return words.length >= 7;
+  return words.length >= 5;
 }
 function isBotPrivateInfoRequest(text) {
   const q = String(text || '').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, ' ').trim();
@@ -784,10 +784,14 @@ function wrapWhatsAppOutboundContent(args) {
   return nextArgs;
 }
 
-// Serialize all outbound WhatsApp messages and keep a conservative minimum gap.
+// Serialize regular posting messages independently from Auto Reply.
 let outgoingWhatsAppQueue = Promise.resolve();
 let lastWhatsAppSendAt = 0;
 const MIN_WHATSAPP_SEND_GAP_MS = 3000;
+// Auto Reply has its own conservative queue and never waits inside the regular posting queue.
+let autoReplySendQueue = Promise.resolve();
+let lastAutoReplySendAt = 0;
+const MIN_AUTO_REPLY_SEND_GAP_MS = 10000;
 function sendWhatsAppMessage(sock, ...args) {
   const task = outgoingWhatsAppQueue.then(async () => {
     const waitMs = Math.max(0, MIN_WHATSAPP_SEND_GAP_MS - (Date.now() - lastWhatsAppSendAt));
@@ -802,6 +806,19 @@ function sendWhatsAppMessage(sock, ...args) {
     return result;
   });
   outgoingWhatsAppQueue = task.catch(() => {});
+  return task;
+}
+function sendAutoReplyWhatsAppMessage(sock, ...args) {
+  const task = autoReplySendQueue.then(async () => {
+    const waitMs = Math.max(0, MIN_AUTO_REPLY_SEND_GAP_MS - (Date.now() - lastAutoReplySendAt));
+    if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    if (!sock || sock !== waSocket || !waStatus.connected) {
+      throw new Error('WhatsApp is not connected; Auto Reply was not sent.');
+    }
+    lastAutoReplySendAt = Date.now();
+    return await sock.sendMessage(...wrapWhatsAppOutboundContent(args));
+  });
+  autoReplySendQueue = task.catch(() => {});
   return task;
 }
 
@@ -882,7 +899,7 @@ async function handleAutoReplyMessage(sock, message) {
   const groupId = key.remoteJid;
   const allowedGroups = Array.isArray(settings.autoReplyGroups) ? settings.autoReplyGroups : [];
   if (!allowedGroups.includes(groupId)) return;
-  const text = getIncomingMessageText(message);
+  const text = getIncomingMessageText(message, body);
   const hasImage = !!body.imageMessage;
   const hasVideo = !!body.videoMessage;
   if (!text && !hasImage && !hasVideo) return;
@@ -978,7 +995,7 @@ async function handleAutoReplyMessage(sock, message) {
     const emojiReadyReply = addContextualAutoReplyEmoji(rawReply, text);
     const reply = applyAutoReplyStyle(emojiReadyReply);
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
-    await sendWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
+    await sendAutoReplyWhatsAppMessage(sock, groupId, { text: reply }, { quoted: message });
     autoReplyRecentReplies.push(reply);
     if (autoReplyRecentReplies.length > 60) autoReplyRecentReplies.shift();
     autoReplyLastSent.set(cooldownKey, Date.now());
@@ -2097,8 +2114,11 @@ async function connectWhatsAppForPairing(phoneNumber) {
       for (const message of messages || []) {
         try { await handleSelfChatFormatCommand(sock, message); }
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
-        try { await handleAutoReplyMessage(sock, message); }
-        catch (error) { console.error('[Auto Reply] Message handler failed:', error.message); }
+        // Run Auto Reply independently so slow AI/media analysis cannot hold up
+        // processing of other incoming messages or Self Chat commands.
+        void handleAutoReplyMessage(sock, message).catch(error => {
+          console.error('[Auto Reply] Message handler failed:', error.message);
+        });
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, isNewLogin }) => {
@@ -2273,8 +2293,11 @@ async function restoreWhatsAppSession() {
       for (const message of messages || []) {
         try { await handleSelfChatFormatCommand(sock, message); }
         catch (error) { console.error('[Format] Self Chat command failed:', error.message); }
-        try { await handleAutoReplyMessage(sock, message); }
-        catch (error) { console.error('[Auto Reply] Message handler failed:', error.message); }
+        // Run Auto Reply independently so slow AI/media analysis cannot hold up
+        // processing of other incoming messages or Self Chat commands.
+        void handleAutoReplyMessage(sock, message).catch(error => {
+          console.error('[Auto Reply] Message handler failed:', error.message);
+        });
       }
     });
     sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
