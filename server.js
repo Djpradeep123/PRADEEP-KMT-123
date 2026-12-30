@@ -1559,8 +1559,11 @@ async function generateFbaContent() {
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
   const expectedLineCount = referenceLines.length;
   const expectedBlankLineIndexes = referenceLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
+  const referenceLineWordTargets = referenceLines.map(line => line.trim() ? line.trim().split(/\\s+/).filter(Boolean).length : 0);
+  const referenceWordTarget = referenceLineWordTargets.reduce((sum, count) => sum + count, 0);
+  const referenceWordCeiling = Math.max(referenceWordTarget, Math.ceil(referenceWordTarget * 1.35));
   const layoutValidationMessage = referenceText
-    ? ' The output must contain exactly ' + expectedLineCount + ' physical lines, with blank lines only at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '. For a joke, return ONE complete joke only: one setup and one punchline; never add a second joke, extra example, follow-up gag, or separate paragraph.'
+    ? ' The output must contain exactly ' + expectedLineCount + ' physical lines, with blank lines only at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '. Match the reference line-by-line word lengths: target word counts per line are [' + referenceLineWordTargets.join(', ') + '] and total words must be about ' + referenceWordTarget + ' (never more than ' + referenceWordCeiling + '). Do not turn a short reference into a long paragraph or story. For a joke, return ONE complete joke only: one setup and one punchline; never add a second joke, extra example, follow-up gag, or separate paragraph.'
     : '';
   let lastDuplicate = '';
   let lastRejectedReason = '';
@@ -1568,7 +1571,7 @@ async function generateFbaContent() {
   // Make a small number of fresh attempts with stronger novelty guidance before returning control.
   for (let attempt = 1; attempt <= 4; attempt++) {
     const lengthRule = referenceText
-      ? ' STRICT FORMAT PRIORITY: the supplied reference format overrides every generic length, line-count, paragraph, and layout rule. Match the reference structure even when it is longer, shorter, has more lines, or uses a different arrangement. Do not force it into 3–4 lines or 25–45 words. '
+      ? ' STRICT FORMAT PRIORITY: match the supplied reference line count, blank-line positions, and approximate words per line. Keep the total word count within the reference-based target; do not expand a short example into a long story. '
       : ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. ';
     const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
@@ -1613,6 +1616,13 @@ async function generateFbaContent() {
       }
     }
     const nonEmptyLineCount = formattedRaw.split('\n').filter(line => line.trim()).length;
+    const formattedWordCount = formattedRaw.split(/\\s+/).filter(Boolean).length;
+    if (referenceText && formattedWordCount > referenceWordCeiling) {
+      lastDuplicate = formattedRaw.slice(0, 300);
+      lastRejectedReason = 'Too verbose for the reference: expected about ' + referenceWordTarget + ' words and maximum ' + referenceWordCeiling + ', received ' + formattedWordCount + '. Keep each line short and preserve one concise setup plus punchline.';
+      console.warn('[FBA] Reference length rejected (' + formattedWordCount + '/' + referenceWordCeiling + ' words); requesting concise content (attempt ' + attempt + '/4).');
+      continue;
+    }
     if (!formattedRaw || formattedRaw.length < 12 || (referenceText ? formattedRaw.length > 4000 : formattedRaw.length > 500) || (!referenceText && nonEmptyLineCount > 4)) {
       lastDuplicate = formattedRaw.slice(0, 300);
       lastRejectedReason = 'Empty or out-of-range content length.';
