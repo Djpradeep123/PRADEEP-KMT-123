@@ -1128,12 +1128,17 @@ async function handleAutoReplyMessage(sock, message) {
     // The server adds the sender name exactly once. Remove a repeated leading
     // copy from the AI response before styling and sending.
     let cleanReply = String(rawReply || '').trim();
-    const plainSenderName = String(senderName || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const plainSenderName = String(senderName || '').normalize('NFKC').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    const canonicalName = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\\p{M}\\p{P}\\p{S}\\s*_~`]+/gu, '');
     if (plainSenderName) {
-      const nameLength = plainSenderName.length;
+      const expectedName = canonicalName(plainSenderName);
+      // AI can repeat the name in decorative Unicode fonts or on a separate line.
+      // Normalize the leading line before comparing it with the WhatsApp display name.
       for (let pass = 0; pass < 3; pass++) {
-        if (cleanReply.slice(0, nameLength).toLocaleLowerCase() !== plainSenderName.toLocaleLowerCase()) break;
-        cleanReply = cleanReply.slice(nameLength).replace(/^\s*(?:जी|ji)?\s*[,，:：—-]?\s*/iu, '').trim();
+        const leading = cleanReply.match(/^\\s*([^\\r\\n]{1,100})/u)?.[1] || '';
+        const leadingCore = leading.replace(/^[*_~`]+|[*_~`]+$/g, '').replace(/\\s*(?:जी|ji)\\s*[,，:：—-]?\\s*$/iu, '').trim();
+        if (!expectedName || canonicalName(leadingCore) !== expectedName) break;
+        cleanReply = cleanReply.slice(leading.length).replace(/^\\s*(?:जी|ji)?\\s*[,，:：—-]?\\s*/iu, '').trim();
       }
     }
     // Ensure Auto Reply gets word-matched emojis even when Gemini omits them.
