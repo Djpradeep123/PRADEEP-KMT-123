@@ -678,9 +678,10 @@ function applyAiEmojiCadence(value) {
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false, finalContentRetry = false, quotedPostText = '') {
   const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
-  // Auto Reply follows the selected AI language. Font Manager controls styling only.
-  const managerLanguage = ['Hindi', 'English', 'Hinglish'].includes(settings.aiLanguage)
-    ? settings.aiLanguage
+  // L Font OFF uses the bot's default Hindi reply language.
+  // L Font ON uses the language selected inside Font Manager.
+  const managerLanguage = settings.fontManager?.enabled === true
+    ? (['Hindi', 'English', 'Hinglish'].includes(settings.fontManager.language) ? settings.fontManager.language : 'Hindi')
     : 'Hindi';
   const responseLanguageRule = managerLanguage === 'English'
     ? 'REPLY LANGUAGE LOCK: Write the entire reply in natural English only. Do not use Hindi, Devanagari, or Hinglish. Keep names, brands, and technical terms accurate.'
