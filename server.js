@@ -310,28 +310,40 @@ function applyPostingStyle(text, mode) {
 
 function transliterateLatinNameToHindi(value) {
   const input = String(value || '').normalize('NFKC').trim();
-  if (!input || /[\\u0900-\\u097F]/u.test(input) || !/[A-Za-z]/.test(input)) return input;
-  const words = input.split(/(\\s+)/u);
-  const map = {
-    kh:'ख', gh:'घ', chh:'छ', ch:'च', jh:'झ', th:'थ', dh:'ध', ph:'फ', bh:'भ', sh:'श',
+  if (!input || /[\u0900-\u097F]/u.test(input) || !/[A-Za-z]/.test(input)) return input;
+  const words = input.split(/(\s+)/u);
+  const consonants = { kh:'ख', gh:'घ', chh:'छ', ch:'च', jh:'झ', th:'थ', dh:'ध', ph:'फ', bh:'भ', sh:'श',
     k:'क', g:'ग', c:'क', j:'ज', t:'त', d:'द', n:'न', p:'प', b:'ब', m:'म', y:'य', r:'र',
-    l:'ल', v:'व', w:'व', s:'स', h:'ह', f:'फ', z:'ज़', q:'क', x:'क्स',
-  };
-  const vowels = {aa:['आ','ा'], ai:['ऐ','ै'], au:['औ','ौ'], a:['अ',''], ee:['ई','ी'], ii:['ई','ी'],
-    oo:['ऊ','ू'], uu:['ऊ','ू'], e:['ए','े'], i:['इ','ि'], o:['ओ','ो'], u:['उ','ु']};
+    l:'ल', v:'व', w:'व', s:'स', h:'ह', f:'फ', z:'ज़', q:'क', x:'क्स' };
+  const vowels = { aa:['आ','ा'], ai:['ऐ','ै'], au:['औ','ौ'], a:['अ',''], ee:['ई','ी'], ii:['ई','ी'],
+    oo:['ऊ','ू'], uu:['ऊ','ू'], e:['ए','े'], i:['इ','ि'], o:['ओ','ो'], u:['उ','ु'] };
   return words.map(word => {
     if (!/[A-Za-z]/.test(word)) return word;
-    const lower = word.toLowerCase(); let out = ''; let i = 0; let hasConsonant = false;
+    const lower = word.toLowerCase(); let out = ''; let i = 0; let openConsonant = false;
     while (i < lower.length) {
-      let matched = '';
-      for (const key of ['chh','kh','gh','ch','jh','th','dh','ph','bh','sh']) { if (lower.startsWith(key, i)) { matched = key; break; } }
-      if (matched) { out += (hasConsonant ? '' : '') + map[matched]; hasConsonant = true; i += matched.length; continue; }
+      let consonant = '';
+      for (const key of ['chh','kh','gh','ch','jh','th','dh','ph','bh','sh']) {
+        if (lower.startsWith(key, i)) { consonant = key; break; }
+      }
+      if (consonant) {
+        if (openConsonant) out += '्';
+        out += consonants[consonant]; openConsonant = true; i += consonant.length; continue;
+      }
       const two = lower.slice(i, i + 2);
-      if (vowels[two]) { const v = vowels[two]; out += hasConsonant ? v[1] : v[0]; hasConsonant = false; i += 2; continue; }
+      if (vowels[two]) {
+        const vowel = vowels[two]; out += openConsonant ? vowel[1] : vowel[0];
+        openConsonant = false; i += 2; continue;
+      }
       const one = lower[i];
-      if (vowels[one]) { const v = vowels[one]; out += hasConsonant ? v[1] : v[0]; hasConsonant = false; i++; continue; }
-      if (map[one]) { out += map[one]; hasConsonant = true; i++; continue; }
-      out += word[i]; hasConsonant = false; i++;
+      if (vowels[one]) {
+        const vowel = vowels[one]; out += openConsonant ? vowel[1] : vowel[0];
+        openConsonant = false; i++; continue;
+      }
+      if (consonants[one]) {
+        if (openConsonant) out += '्';
+        out += consonants[one]; openConsonant = true; i++; continue;
+      }
+      out += word[i]; openConsonant = false; i++;
     }
     return out;
   }).join('');
@@ -1089,8 +1101,8 @@ async function handleAutoReplyMessage(sock, message) {
     const contactMap = sock.store?.contacts || {};
     const senderContact = contactMap[senderJid] || contactMap[sender] || {};
     const senderNameCandidates = [message.pushName, senderContact.notify, senderContact.name]
-      .map(value => String(value || '').normalize('NFKC').replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s+/g, ' ').trim())
-      .filter(value => value && !/^\\+?[0-9\\s().-]+$/.test(value));
+      .map(value => String(value || '').normalize('NFKC').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(value => value && !/^\+?[0-9\s().-]+$/.test(value));
     const senderName = (senderNameCandidates[0] || '').slice(0, 80);
     let media = null;
     if (hasImage || hasVideo) {
