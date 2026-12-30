@@ -1553,14 +1553,85 @@ async function generateFbaContent() {
   // Check the full retained history, not just the prompt's short recent sample.
   const recentItems = fbaRecent.slice(-100);
   const recent = recentItems.slice(-60).map((item, index) => (index + 1) + '. ' + String(item.text || '').slice(0, 350)).join('\n');
+  // Identify repeated joke skeletons, not just repeated words. This prevents
+  // harmless noun-swaps from passing as fresh jokes (e.g. "when X machine..."
+  // followed by an object/personification punchline).
+  const recentJokes = recentItems.filter(item => item.contentType === 'joke').slice(-12);
+  const recentShayari = recentItems.filter(item => item.contentType === 'shayari').slice(-12);
   const mode=['shayari','jokes','alternating','random'].includes(settings.fbaContentMode)?settings.fbaContentMode:'random';
   const last=['shayari','jokes'].includes(settings.fbaLastContentType)?settings.fbaLastContentType:null;
   const contentType=mode==='shayari'?'shayari':mode==='jokes'?'joke':mode==='alternating'?(last==='shayari'?'joke':'shayari'):(Math.random()<0.5?'shayari':'joke');
+  const jokeStructurePatterns = [
+    { id: 'when-then', label: 'जब/तो setup-punch structure', test: text => /(?:^|[।.!?\n])\s*जब\b[\s\S]{0,180}\b(?:तो|तब)\b/iu.test(text) },
+    { id: 'machine-personified', label: 'मशीन/वस्तु को इंसान की तरह दिखाना', test: text => /(?:मशीन|ड्रायर|फ्रिज|मोबाइल|फोन|कंप्यूटर|लिफ्ट|गाड़ी|स्कूटर|कुर्सी|पंखा)[\s\S]{0,100}(?:खुद ही|बोले|बोलने लगा|मना कर|भाग|नाराज़|शर्मा|हँस)/iu.test(text) },
+    { id: 'question-answer', label: 'सवाल-जवाब वाला जोक', test: text => /(?:क्यों|कैसे|कौन|क्या)[\s\S]{0,140}(?:जवाब|बोला|कहा|कहता|कहने लगा|उत्तर)/iu.test(text) },
+    { id: 'dialogue', label: 'पात्रों के संवाद वाला जोक', test: text => /(?:डॉक्टर|टीचर|पति|पत्नी|दोस्त|बॉस|पापा|मम्मी|बच्चा)[\s:：—-]{0,20}[“"‘]/iu.test(text) },
+    { id: 'comparison', label: 'तुलना वाला पंच', test: text => /(?:जैसे|की तरह|से कम|से ज्यादा|से बेहतर|मानो)[\s\S]{0,100}(?:😂|🤣|😅|😆|🤭|!|।)/iu.test(text) }
+  ];
+  const recentJokeStructures = new Set(recentJokes.map(item => {
+    const match = jokeStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
+    return match?.id || '';
+  }).filter(Boolean));
+  const repeatedJokeStructure = text => jokeStructurePatterns.find(pattern =>
+    recentJokeStructures.has(pattern.id) && pattern.test(String(text || ''))
+  ) || null;
+  const jokeApproaches = [
+    'रोजमर्रा की छोटी सामाजिक observation से निकला सटीक मज़ाक।',
+    'दो अर्थों या गलतफहमी से पैदा हुआ स्वाभाविक उलटफेर, बिना जबरन सवाल-जवाब।',
+    'situational irony: योजना और नतीजे के बीच चतुर विरोधाभास।',
+    '2–3 वाक्यों की छोटी घटना, जिसका आखिरी वाक्य अप्रत्याशित मोड़ दे।',
+    'भाषा, मुहावरे या शब्दों की ambiguity पर आधारित साफ wordplay।',
+    'अपनी ही आदत या रोजमर्रा की उलझन पर relatable self-observation।',
+    'deadpan humour: गंभीर अंदाज़ में कही गई बेतुकी लेकिन चतुर बात।',
+    'unexpected reversal: शुरुआत की उम्मीद का logical लेकिन अनपेक्षित उलट जाना।',
+    'परिवार, दोस्ती, पढ़ाई या समय पर नया social observation angle।',
+    'clever exaggeration: छोटी बात का मजेदार बढ़ाव, बिना वस्तु/मशीन को इंसान बनाने के।',
+    'किसी छोटी पहचानने योग्य बारीकी से निकला comic detail।',
+    'कम शब्दों में sharp, understated और याद रहने वाला punchline।'
+  ];
+  const shayariStructurePatterns = [
+    { id: 'night-longing', label: 'रात/याद/तन्हाई वाला भाव', test: text => /(?:रात|रातों|चाँदनी|तन्हाई|यादों|तेरी याद)[\s\S]{0,140}(?:दिल|आँख|खामोशी|इंतज़ार|नींद)/u.test(text) },
+    { id: 'moon-stars', label: 'चाँद-सितारों की उपमा', test: text => /(?:चाँद|चाँदनी|सितारे|आसमान|फलक)/u.test(text) },
+    { id: 'eyes-dreams', label: 'आँखों और ख्वाबों की imagery', test: text => /(?:आँख|नज़र|ख्वाब|सपने|पलकों)/u.test(text) },
+    { id: 'journey-destination', label: 'रास्ता/मंज़िल/सफ़र की imagery', test: text => /(?:रास्ता|मंज़िल|सफ़र|मुसाफ़िर|कदम)/u.test(text) },
+    { id: 'heart-silence', label: 'दिल और खामोशी का भाव', test: text => /(?:दिल|धड़कन)[\s\S]{0,100}(?:खामोशी|लफ़्ज़|बयान|कहानी|आवाज़)/u.test(text) },
+    { id: 'flowers-fragrance', label: 'फूल/खुशबू की imagery', test: text => /(?:फूल|गुलाब|खुशबू|कली|बहार)/u.test(text) },
+    { id: 'time-memories', label: 'वक़्त और यादों का भाव', test: text => /(?:वक़्त|समय|लम्हे|पल|यादें)[\s\S]{0,100}(?:बदल|गुज़र|ठहर|लौट|छूट)/u.test(text) },
+    { id: 'wounds-healing', label: 'ज़ख्म/मरहम/दर्द की imagery', test: text => /(?:ज़ख्म|जख्म|मरहम|दर्द|घाव)/u.test(text) }
+  ];
+  const recentShayariStructures = new Set(recentShayari.map(item => {
+    const match = shayariStructurePatterns.find(pattern => pattern.test(String(item.text || '')));
+    return match?.id || '';
+  }).filter(Boolean));
+  const repeatedShayariStructure = text => shayariStructurePatterns.find(pattern =>
+    recentShayariStructures.has(pattern.id) && pattern.test(String(text || ''))
+  ) || null;
+  const shayariApproaches = [
+    'प्रकृति के किसी छोटे दृश्य से जीवन का नया अर्थ निकालें; चाँद-सितारे या फूलों की घिसी imagery नहीं।',
+    'आत्मसम्मान और अपनी सीमाएँ पहचानने पर शांत, मौलिक विचार।',
+    'दो पीढ़ियों या दो नज़रियों के फर्क से निकला भावपूर्ण विचार।',
+    'किसी रोजमर्रा की छोटी वस्तु/घटना में छिपा मानवीय अर्थ।',
+    'समय के बजाय चुनाव और उनके परिणाम पर नया poetic angle।',
+    'दोस्ती या भरोसे पर बिना दिल-धड़कन/यादों के clichés के सच्चा भाव।',
+    'अनकही बात को किसी अलग, ठोस imagery से व्यक्त करें।',
+    'संघर्ष के बाद मिली समझ पर संयमित, गैर-उपदेशात्मक शायरी।',
+    'हासिल करने से ज्यादा छोड़ देने या स्वीकार करने की परिपक्वता।',
+    'बारिश, मिट्टी, नदी या मौसम के किसी एक दृश्य से अलग विचार।',
+    'छोटी खुशी या साधारण पल की अहमियत पर ताज़ा दृष्टिकोण।',
+    'उम्मीद पर नया विचार, बिना मंज़िल/रास्ते/सफ़र वाले cliché के।'
+  ];
+  const jokeApproach = contentType === 'joke'
+    ? jokeApproaches[Math.floor(Math.random() * jokeApproaches.length)]
+    : '';
+  const shayariApproach = contentType === 'shayari'
+    ? shayariApproaches[Math.floor(Math.random() * shayariApproaches.length)]
+    : '';
   const referenceText = contentType === 'shayari' ? String(settings.fbaShayariReference || '').trim() : String(settings.fbaJokeReference || '').trim();
+  // Never send the reference's actual wording to Gemini. Derive only a
+  // numeric/visual layout contract below; this prevents semantic imitation.
   const referenceRule = referenceText
-    ? ' USER-PROVIDED STYLE REFERENCE (study only; do NOT copy):\n' + referenceText.slice(0, 8000)
-      + '\nSTRICT REFERENCE RULE: Treat the supplied examples only as style/format references. Use the reference as a STRICT FORMAT TEMPLATE: match its line count, line-by-line layout, line breaks, blank-line placement, approximate word count on each corresponding line, paragraph spacing, and setup-to-punchline placement as closely as possible. Preserve the same visual shape and pacing, not merely a generally similar style. If multiple examples are supplied, follow their most consistent shared layout; if one clear example is supplied, follow the layout of that example. Then create a completely new post with a different subject, situation, central idea, imagery, wording, sentence construction, and punchline. Never reuse any distinctive phrase, line, rhyme, metaphor, setup, punchline, or sequence from the examples. Do not paraphrase an example line-by-line or make a near-copy by swapping a few words. Keep only the abstract formatting and overall style. If references conflict, follow the common formatting pattern without copying content.'
-    : ' No user style reference is saved; use the existing FBA style and formatting rules.';
+    ? ' A user formatting reference exists, but its text and meaning are intentionally hidden. Follow ONLY the numeric layout contract supplied below. Independently invent all content, topic, mood, imagery, wording, sentence construction, joke mechanism, punchline and poetic expression.'
+    : ' No user formatting reference is saved; use the default concise FBA layout.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
   const referenceLines = referenceText ? referenceText.replace(/\r/g, '').replace(/\n+$/, '').split('\n') : [];
@@ -1570,7 +1641,7 @@ async function generateFbaContent() {
   const referenceWordTarget = referenceLineWordTargets.reduce((sum, count) => sum + count, 0);
   const referenceWordCeiling = Math.max(referenceWordTarget, Math.ceil(referenceWordTarget * 1.35));
   const layoutValidationMessage = referenceText
-    ? ' The output must contain exactly ' + expectedLineCount + ' physical lines, with blank lines only at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '. Match the reference line-by-line word lengths: target word counts per line are [' + referenceLineWordTargets.join(', ') + '] and total words must be about ' + referenceWordTarget + ' (never more than ' + referenceWordCeiling + '). Do not turn a short reference into a long paragraph or story. For a joke, return ONE complete joke only: one setup and one punchline; never add a second joke, extra example, follow-up gag, or separate paragraph.'
+    ? ' The output must contain exactly ' + expectedLineCount + ' physical lines, with blank lines only at zero-based positions ' + (expectedBlankLineIndexes.length ? expectedBlankLineIndexes.join(', ') : 'none') + '. Match only the visual line lengths: target approximate word counts per line are [' + referenceLineWordTargets.join(', ') + '] and total words must be about ' + referenceWordTarget + ' (never more than ' + referenceWordCeiling + '). These counts control line length only; they do not prescribe sentence boundaries, setup placement, punchline placement, rhyme, emotion, or content structure. Do not turn a short reference layout into a long paragraph. For a joke, return ONE complete original joke only; choose its own natural setup and punchline structure independently.'
     : '';
   let lastDuplicate = '';
   let lastRejectedReason = '';
@@ -1580,7 +1651,9 @@ async function generateFbaContent() {
     const lengthRule = referenceText
       ? ' STRICT FORMAT PRIORITY: match the supplied reference line count, blank-line positions, and approximate words per line. Keep the total word count within the reference-based target; do not expand a short example into a long story. '
       : ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. ';
-    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
+    const currentJokeApproach = contentType === 'joke' ? jokeApproaches[(recentJokes.length + attempt - 1) % jokeApproaches.length] : '';
+    const currentShayariApproach = contentType === 'shayari' ? shayariApproaches[(recentShayari.length + attempt - 1) % shayariApproaches.length] : '';
+    const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use this DISTINCT COMEDY APPROACH for this generation: ' + currentJokeApproach + '. Make the setup, situation, rhythm and punchline genuinely fit this approach. Do NOT default to a “जब X में Y करो, तो Z खुद ही…” construction, machine/object personification, or any repeated setup/punchline skeleton. Rotate comedy mechanisms across posts: do not keep using the same type of joke even when nouns and wording change. Never use a Santa-Banta template or stale stock joke. For shayari, use this DISTINCT POETIC APPROACH for this generation: ' + currentShayariApproach + '. Build fresh imagery, emotional angle, rhythm and closing thought around it. Do NOT default to the same heart/longing/night, moon-stars, eyes-dreams, journey-destination or flower-fragrance imagery each time. Rotate the central poetic device and emotional perspective; do not merely swap nouns in the same two-line pattern. Keep it natural, relatable, original and emotionally credible, never forced or overly ornate. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
     let formattedRaw = raw.replace(/\r/g, '').trim();
@@ -1644,6 +1717,24 @@ async function generateFbaContent() {
       lastRejectedReason = 'Exact normalized match or strong repeated phrase structure detected against recent FBA history.';
       console.warn('[FBA] Duplicate generation rejected; requesting fresh content (attempt ' + attempt + '/4).');
       continue;
+    }
+    if (contentType === 'joke') {
+      const repeatedStructure = repeatedJokeStructure(formattedRaw);
+      if (repeatedStructure) {
+        lastDuplicate = formattedRaw.slice(0, 300);
+        lastRejectedReason = 'Repeated joke structure detected: ' + repeatedStructure.label + '. Use a genuinely different comedy mechanism, not a noun-swapped version.';
+        console.warn('[FBA] Repeated joke structure rejected (' + repeatedStructure.id + '); requesting a different comedy mechanism (attempt ' + attempt + '/4).');
+        continue;
+      }
+    }
+    if (contentType === 'shayari') {
+      const repeatedStructure = repeatedShayariStructure(formattedRaw);
+      if (repeatedStructure) {
+        lastDuplicate = formattedRaw.slice(0, 300);
+        lastRejectedReason = 'Repeated Shayari imagery/structure detected: ' + repeatedStructure.label + '. Use a genuinely different poetic device and emotional angle, not a noun-swapped version.';
+        console.warn('[FBA] Repeated Shayari structure rejected (' + repeatedStructure.id + '); requesting a different poetic approach (attempt ' + attempt + '/4).');
+        continue;
+      }
     }
     return {text:formattedRaw,contentType};
   }
