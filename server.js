@@ -870,8 +870,14 @@ function scoreAutoReplyBurstCandidate(message) {
 }
 function queueAutoReplyMessage(sock, message) {
   const key = message?.key || {};
-  if (!settings.modes?.autoReply || key.fromMe || !key.remoteJid?.endsWith('@g.us') || !key.participant) return;
-  const burstKey = key.remoteJid + ':' + key.participant;
+  if (!settings.modes?.autoReply) return;
+  if (key.fromMe || !key.remoteJid?.endsWith('@g.us')) return;
+  // Some Baileys group events expose the sender on message.participant rather
+  // than key.participant. Do not silently drop an otherwise valid group post.
+  const senderJid = key.participant || message?.participant || '';
+  // If sender metadata is absent, isolate this message by its unique ID instead
+  // of dropping it or merging it into another sender's burst.
+  const burstKey = key.remoteJid + ':' + (senderJid || key.id || crypto.randomUUID());
   let burst = autoReplyBursts.get(burstKey);
   if (!burst) burst = { messages: [], timer: null, sock };
   burst.sock = sock;
