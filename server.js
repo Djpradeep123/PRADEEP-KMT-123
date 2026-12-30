@@ -1206,9 +1206,9 @@ async function handleAutoReplyMessage(sock, message) {
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
-    const displaySenderName = selectedReplyLanguage === 'Hindi'
-      ? transliterateLatinNameToHindi(displaySenderNameRaw)
-      : displaySenderNameRaw;
+    // Keep the WhatsApp profile/display name exactly as supplied. Names are
+    // proper nouns: never phonetic-translate them based on the reply language.
+    const displaySenderName = displaySenderNameRaw;
     const unstyledReply = displaySenderName ? displaySenderName + ' जी, ' + emojiReadyReply : emojiReadyReply;
     const namedReply = applyAutoReplyStyle(unstyledReply);
     const reply = emojiReadyReply;
