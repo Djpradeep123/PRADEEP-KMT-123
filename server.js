@@ -1011,6 +1011,19 @@ async function handleAutoReplyMessage(sock, message) {
         rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
       }
     }
+    // Final text-only recovery for readable standalone posts. Some providers
+    // still return SKIP after the content-aware review when a message is short,
+    // decorative, or written in mixed scripts. Give readable text one last
+    // independent review without media so a media/classification hesitation
+    // cannot silently drop an otherwise eligible shared post.
+    if (!isBotPrivateInfoRequest(text) &&
+        /^\\[SKIP\\]$/i.test(String(rawReply).trim()) &&
+        String(text || '').trim() &&
+        !/^\\[(?:PHOTO|VIDEO)_POST_WITHOUT_CAPTION\\]$/i.test(String(text).trim()) &&
+        isLikelyShareableContentPost(text, null)) {
+      addBotEvent('FINAL TEXT CONTENT RECHECK', 'Readable standalone content is receiving one final text-only eligibility review.');
+      rawReply = await generateAutoReplyWithFailover(text, senderName, directed, null, true, true, quotedPostText);
+    }
     if (!isBotPrivateInfoRequest(text) && /^\[SKIP\]$/i.test(String(rawReply).trim())) {
       addBotEvent('PERSONAL CHAT SKIPPED', 'No reply sent; AI classified the message as personal, unclear, repetitive, or unsuitable content.');
       markAutoReplySeen();
