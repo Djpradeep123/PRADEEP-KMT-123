@@ -1573,31 +1573,62 @@ async function generateFbaContent() {
     const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'For a joke, use a natural everyday setup and a genuinely funny punchline, not Santa-Banta or stale templates. For shayari, use a concise, meaningful poetic thought. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must use a DIFFERENT subject, situation, setup, emotional angle, structure and punchline from EVERY item below. Merely swapping a person, job, object, place or a few words is STILL A DUPLICATE and is forbidden. For jokes, do not reuse the same question-answer format or punchline mechanism. For shayari, do not reuse the same imagery, sentence pattern or closing thought. RECENT POSTS (all are forbidden patterns):\n' + (recent || 'None') + (lastDuplicate ? '\n\nYour previous attempt was rejected. Correct the stated formatting/quality issue and create a fresh original post. Rejected sample: ' + lastDuplicate + '\nReason: ' + lastRejectedReason : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
     const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
-    const outputLines = raw.replace(/\r/g, '').replace(/\n+$/, '').split('\n');
-    const nonEmptyLineCount = outputLines.filter(line => line.trim()).length;
-    const actualBlankLineIndexes = outputLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
-    const referenceLayoutMismatch = Boolean(referenceText) && (
-      outputLines.length !== expectedLineCount ||
-      actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',')
-    );
-    if (!raw || raw.length < 12 || (referenceText ? raw.length > 4000 : raw.length > 500) || (!referenceText && nonEmptyLineCount > 4) || referenceLayoutMismatch) {
-      lastDuplicate = raw.slice(0, 300);
-      lastRejectedReason = referenceLayoutMismatch
-        ? 'Reference layout mismatch: expected ' + expectedLineCount + ' physical lines and blank-line positions [' + expectedBlankLineIndexes.join(',') + '], received ' + outputLines.length + ' lines and blank-line positions [' + actualBlankLineIndexes.join(',') + ']. Return the same line layout, with visible newline characters.'
-        : 'Empty or out-of-range content length.';
-      console.warn('[FBA] Reference/format validation rejected; requesting a fresh formatted post (attempt ' + attempt + '/4).');
+    let formattedRaw = raw.replace(/\r/g, '').trim();
+    if (referenceText && formattedRaw) {
+      const outputLines = formattedRaw.split('\n');
+      const actualBlankLineIndexes = outputLines.map((line, index) => line.trim() ? -1 : index).filter(index => index >= 0);
+      const layoutMismatch = outputLines.length !== expectedLineCount ||
+        actualBlankLineIndexes.join(',') !== expectedBlankLineIndexes.join(',');
+      if (layoutMismatch) {
+        // Do not let a model's missing newline characters cause endless retries.
+        // Reflow its original words into the reference's non-empty line slots,
+        // preserving every generated word and the reference's blank-line pattern.
+        const words = formattedRaw.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+        const slots = referenceLines.map((line, index) => ({ index, blank: !line.trim(), weight: Math.max(1, line.trim().split(/\s+/).filter(Boolean).length) }));
+        const contentSlots = slots.filter(slot => !slot.blank);
+        if (words.length < contentSlots.length) {
+          lastDuplicate = formattedRaw.slice(0, 300);
+          lastRejectedReason = 'Not enough words to fill the reference layout; generate a complete post with more substance.';
+          console.warn('[FBA] Reference layout needs fuller content; requesting a fresh post (attempt ' + attempt + '/4).');
+          continue;
+        }
+        const totalWeight = contentSlots.reduce((sum, slot) => sum + slot.weight, 0);
+        let cursor = 0;
+        const rebuilt = slots.map(slot => {
+          if (slot.blank) return '';
+          const remainingSlots = contentSlots.length - contentSlots.indexOf(slot);
+          const remainingWords = words.length - cursor;
+          const take = remainingSlots === 1 ? remainingWords : Math.max(1, Math.round(words.length * slot.weight / totalWeight));
+          const line = words.slice(cursor, Math.min(words.length - (remainingSlots - 1), cursor + take)).join(' ');
+          cursor += line ? line.split(/\s+/).length : 0;
+          return line;
+        });
+        // Assign any rounding remainder to the final content line.
+        if (cursor < words.length) {
+          const lastIndex = rebuilt.map((line, index) => line ? index : -1).filter(index => index >= 0).pop();
+          rebuilt[lastIndex] = (rebuilt[lastIndex] + ' ' + words.slice(cursor).join(' ')).trim();
+        }
+        formattedRaw = rebuilt.join('\n');
+        console.warn('[FBA] Reflowed generated text to the saved reference line layout.');
+      }
+    }
+    const nonEmptyLineCount = formattedRaw.split('\n').filter(line => line.trim()).length;
+    if (!formattedRaw || formattedRaw.length < 12 || (referenceText ? formattedRaw.length > 4000 : formattedRaw.length > 500) || (!referenceText && nonEmptyLineCount > 4)) {
+      lastDuplicate = formattedRaw.slice(0, 300);
+      lastRejectedReason = 'Empty or out-of-range content length.';
+      console.warn('[FBA] Content validation rejected; requesting a fresh post (attempt ' + attempt + '/4).');
       continue;
     }
     if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
     if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
-    const key = normalizeFbaText(raw);
-    if (!key || recentItems.some(item => normalizeFbaText(item.text) === key) || isFbaNearDuplicate(raw, recentItems)) {
-      lastDuplicate = raw.slice(0, 300);
+    const key = normalizeFbaText(formattedRaw);
+    if (!key || recentItems.some(item => normalizeFbaText(item.text) === key) || isFbaNearDuplicate(formattedRaw, recentItems)) {
+      lastDuplicate = formattedRaw.slice(0, 300);
       lastRejectedReason = 'Exact normalized match or strong repeated phrase structure detected against recent FBA history.';
       console.warn('[FBA] Duplicate generation rejected; requesting fresh content (attempt ' + attempt + '/4).');
       continue;
     }
-    return {text:raw,contentType};
+    return {text:formattedRaw,contentType};
   }
   const error = new Error('FBA Gemini ने 4 कोशिशों के बाद भी वैध, original और reference-format वाला Content नहीं बनाया; अगली cycle में fresh generation होगी।');
   error.fbaDuplicateExhausted = true;
