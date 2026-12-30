@@ -1201,8 +1201,8 @@ async function handleAutoReplyMessage(sock, message) {
     // both the sender name and reply so their font and formatting always match.
     const selectedReplyLanguage = ['Hindi', 'English', 'Hinglish'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
     const displaySenderNameRaw = String(senderName || '')
-      .replace(/[\\r\\n\\t]+/g, ' ')
-      .replace(/\\s+/g, ' ')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
       .replace(/[*_~`]/g, '')
       .trim()
       .slice(0, 48);
