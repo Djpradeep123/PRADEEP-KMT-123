@@ -546,7 +546,15 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/media/manual', express.static(LIBRARY_DIR, { fallthrough: false, maxAge: '1h' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  // Always revalidate dashboard assets so phones do not keep stale app.js
+  // after a Git update. Uploaded media keeps its separate one-hour cache.
+  setHeaders(res, filePath) {
+    if (['index.html', 'app.js', 'style.css'].includes(path.basename(filePath))) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+  }
+}));
 
 app.get('/api/live/events', (_req, res) => res.json({ events: liveBotEvents.slice(0, 30) }));
 function getIncomingMessageText(message) {
