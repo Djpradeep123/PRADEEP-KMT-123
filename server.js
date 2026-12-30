@@ -1561,7 +1561,7 @@ async function generateFbaContent() {
   // abstract layout measurements below; the reference is formatting metadata,
   // not a content source, topic source, phrase bank, or joke-writing template.
   const referenceRule = referenceText
-    ? ' FORMAT METADATA ONLY: A saved reference exists, but its wording and subject are intentionally hidden. Use only the abstract layout contract supplied separately (line count, blank-line positions, approximate words per line, and overall compactness). Invent a completely unrelated topic, situation, imagery, wording, sentence construction, and punchline. Do not imitate the example's scenario, premise, joke mechanism, rhyme, metaphor, or distinctive phrase. The reference must have ZERO influence on what the post says.'
+    ? ' FORMAT METADATA ONLY: A saved reference exists, but its wording and subject are intentionally hidden. Use only the abstract layout contract supplied separately (line count, blank-line positions, approximate words per line, and overall compactness). Invent a completely unrelated topic, situation, imagery, wording, sentence construction, and punchline. Do not imitate the example scenario, premise, joke mechanism, rhyme, metaphor, or distinctive phrase. The reference must have ZERO influence on what the post says.'
     : ' No user format reference is saved; use the existing FBA style and formatting rules.';
   // Derive a layout contract from the saved reference so extra jokes or changed
   // line/blank-line structure are rejected before they can enter the posting queue.
