@@ -268,13 +268,13 @@ function applyCustomFont(text, fontId) {
   if (id === '13') {
     const refLower = {
       a: 'α', e: 'ɘ', h: 'ɦ', i: 'ɪ', m: 'ɱ', n: 'ɳ',
-      p: 'ρ', u: 'υ', y: 'у'
+      p: 'ρ', r: 'ɤ', u: 'υ', y: 'у'
     };
     const refUpper = {
       A: '𝗔', B: '𝗕', C: '𝗖', D: '𝗗', E: '𝗘', F: '𝗙',
       G: '𝗚', H: '𝐇', I: '𝗜', J: '𝗝', K: '𝗞', L: '𝗟',
       M: '𝐌', N: '𝗡', O: '𝗢', P: '𝗣', Q: '𝗤', R: '𝗥',
-      S: '𝗦', T: '𝗧', U: '𝗨', V: '𝗩', W: '𝗪', X: '𝗫',
+      S: '🆂', T: '𝗧', U: '𝗨', V: '𝗩', W: '𝗪', X: '𝗫',
       Y: '𝗬', Z: '𝗭'
     };
     return splitGlyphs(value).map(glyph => {
