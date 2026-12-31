@@ -133,7 +133,6 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
-    $('#font-manager-language').value = ['Hindi', 'English', 'Hinglish'].includes(fm.language) ? fm.language : 'Hindi';
     const fontId = /^(?:[1-9]|1[0-3])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
@@ -166,7 +165,6 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const payload = {
       enabled: $('#font-manager-enabled').checked,
       fontId: String(selected.value),
-      language: ['Hindi', 'English', 'Hinglish'].includes($('#font-manager-language').value) ? $('#font-manager-language').value : 'Hindi',
       formats: Array.from(document.querySelectorAll('.font-format-choice:checked'), input => input.value),
     };
     const response = await fetch('/api/font-manager', {
@@ -182,11 +180,10 @@ $('#save-font-manager')?.addEventListener('click', async () => {
     const fm = saved.fontManager || {};
     const stable = value => JSON.stringify(value);
     if (fm.enabled !== payload.enabled || String(fm.fontId) !== payload.fontId ||
-        fm.language !== payload.language ||
         stable([...(fm.formats || [])].sort()) !== stable([...payload.formats].sort())) {
-      throw new Error('Server did not confirm the selected font, reply language, and formatting settings.');
+      throw new Error('Server did not confirm the selected font and formatting settings.');
     }
-    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.language + ' · ' + payload.formats.length + ' L option(s).';
+    note.textContent = 'Saved · Font ' + payload.fontId + ' · ' + payload.formats.length + ' L option(s).';
     showToast('L Font Manager settings saved.', 'success');
   } catch (error) {
     note.textContent = 'Save failed: ' + error.message;
@@ -464,7 +461,7 @@ function refreshMediaWatermarkPreview() {
   $('#media-watermark-preview').textContent = choice === 'none' ? 'No watermark' : (choice === 'custom' ? (customText || 'Enter custom watermark text') : (globalText || 'Global watermark is empty'));
 }
 $('#ai-type').addEventListener('change',saveAiSettings);$('#ai-language').addEventListener('change',saveAiSettings);
-async function saveAiSettings(){try{const language=$('#ai-language').value;const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language})});if(!r.ok)throw new Error('Could not save AI settings');if($('#font-manager-language'))$('#font-manager-language').value=language;}catch(e){showToast(e.message,'error');}}
+async function saveAiSettings(){try{const language=$('#ai-language').value;const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:$('#ai-type').value,language})});if(!r.ok)throw new Error('Could not save AI settings');}catch(e){showToast(e.message,'error');}}
 $('#media-watermark-choice').addEventListener('change', refreshMediaWatermarkPreview);
 $('#media-custom-watermark').addEventListener('input', refreshMediaWatermarkPreview);
 $('#clear-media-watermark').addEventListener('click', () => { $('#media-custom-watermark').value = ''; refreshMediaWatermarkPreview(); $('#media-custom-watermark').focus(); });
