@@ -388,7 +388,13 @@ function applyAutoReplyStyle(text) {
         const code = String(format ?? '').toUpperCase();
         if (FORMAT_LABELS[code]) styled = applySelfChatFormat(styled, code);
       }
-      return applyCustomFont(styled, fontId);
+      const fontStyled = applyCustomFont(styled, fontId);
+      // Font 13 must retain the exact reference's signature frame on every reply.
+      if (fontId === '13') {
+        const body = String(fontStyled).replace(/^🥀_🦋\\"••⊰\\s*/, '').replace(/♥️●─┼✪\\s*$/, '').trim();
+        return '🥀_🦋\\"••⊰ ' + body + ' ♥️●─┼✪';
+      }
+      return fontStyled;
     }
   }
 
@@ -731,7 +737,11 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     const fontReferences = {"1":"●┼──★🇱ᴏցσ 𝐊ø 🇩ɪʟ🤍ɱᴇ 🇳ɧɩ🤞🇺иƙᴓ 🇺ɴʞɩ🥵🇦υƙʜɐᴅ𝖉 ɱɘ👿🇷ɑҡʜɲɐ 🇨ɦɐɦɩƔɘ 🐳★───┼●","2":"(°•°)<🇵ɑɼᏊɑɦ ⃟⃟🖇️🇳ɦɩ 🇰ɩs¡ 🇰ɩ⃟📌🇵sƞ∂ 🇦ɑυ🇾ɑɑ⃟🔐🇳ɑɑ🇦ɑυ⃟🎭🌾💔","3":"[💘👀💘]__𝐆αм 𝐓σ 𝐁αh͜͡υт 𝐇αι 𝐋ιғε 𝐌ε 🥲🥲 𝐋εкιη 𝐌υ𝖘кυяαηε 𝐊ι 😊😊 𝐁υяι 𝐀αd̑̈αт 𝐋αg 𝐆үι 𝐇αι__[💝👀💝]","4":"𝐀𝐠я 𝐊꯭н⃪υ᪰𝆭η𝆺𝐊꯭є𝆺𝐑꯭ιѕ𝆭н⃪т𝆠є꯭𝆺𝐍᪵α⃪я꯭⃖αʝ𝆺꯭ 🌸🌸 𝐌υ꯭ℓ⃪𝆭αк፝֟፝֟αт𝆺꯭ 🔥🔥","5":"*𝁤❛.𝐡 𝛂 ɤ   𝐡 𝛂 ɤ   ϻ 𝛂 𝐡 𝛂 𝐝 𝛆 𝐯🔱🌼𓂃•*","6":"🦋✨☆🐰 ↤ ╰ 𝐓 U͟ M  M E͟ R I͟ ↤ ╰⏤ 𝐖 ◯  K H U S H I  H ◯ || ↣","7":"𐊪᳞𝆅𐔖 𐊪᳞𝆅ᥱᥱ𝛛 ᴛ֟፞𝚘 𝛃ʟ𝛐𝛓꧊𝆆ᨙ 𝛄𝛐ပ֟፝͢ 𝛊ᮀ Ꮤ𐑵︩ɴᴛ֟፞ 𝛄𝛐ပ֟፝͢","8":"(°•°)<🇵ɼɑ∂єєρ ⃟⃟🖇️🇰мƭ 🇭∂ ⃟🎬🇻ɩ∂єσs ⃟📌","9":"🄶𝐎𝐎𝐃 🄴𝐕𝐄𝐍𝐈𝐍𝐆","10":"𝚸𝛾𝜶𝛅𝜀𝜺𝛒","11":"𝛲𝛼𝛾𝑖𝑠","12":"🅝ɪɢʜᴛ 🅑ᴜs","13":"🥀_🦋\"••⊰ \" 𝗗υɳɪуα जाए 🌸🆂αɤɪ भाड़ 𝐌ɘ‌🍃...𝐇υɱ मस्त है 𝗔ρɳɘ‌ 💫हाल 𝐌ɘ‌♥️●─┼✪"};
     const reference = fontReferences[selectedFont];
     if (reference) {
-      prompt += ' L FONT REFERENCE STYLE (MANDATORY): The selected Dashboard font is Font ' + selectedFont + '. Use this exact Dashboard reference only to identify the selected font family and its visual character: ' + reference + '. IMPORTANT OUTPUT RULE: Return the reply in clean, ordinary Unicode text only. Do NOT manually stylize letters, replace Latin letters with mathematical/Greek/lookalike glyphs, add decorative separators, imitate the sample character-by-character, or mix multiple font families. The server applies the selected font transformation exactly once after the AI reply, so any AI-side font styling causes double conversion and broken/mixed-looking words. Preserve Hindi in correct Devanagari; never transliterate Hindi into Roman script. For Hinglish, keep Hindi in Devanagari and English in ordinary Latin letters. Write a fresh, natural, readable reply with correct spelling and meaning; do not copy reference wording, names, emojis, or decorations. Selected language: ' + managerLanguage + '. ';
+      if (selectedFont === '13') {
+        prompt += ' FONT 13 EXACT REFERENCE STYLE (MANDATORY): Match the supplied reference as closely as possible, not a generic stylish font: ' + reference + '. The final reply must use the same signature opening frame 🥀_🦋\\"••⊰ and closing frame ♥️●─┼✪; the server adds these frames, so do not type them yourself. Keep the same mixed-Unicode visual character: bold Latin capitals mixed with small unusual Latin glyphs, natural Devanagari words, and selective emoji accents. LANGUAGE MIX: target approximately 70% Hindi words in Devanagari and 30% English words in ordinary Latin letters, measured by word count; do not write Hindi in Roman script. Write clean plain-text words only because the server converts Latin letters into Font 13 glyphs exactly once. Do not create your own font, do not use Greek substitutions, do not add other borders or separators, and do not copy the reference wording. Keep the reply relevant, natural, and concise. ';
+      } else {
+        prompt += ' L FONT REFERENCE STYLE (MANDATORY): The selected Dashboard font is Font ' + selectedFont + '. Use this exact Dashboard reference only to identify the selected font family and its visual character: ' + reference + '. IMPORTANT OUTPUT RULE: Return the reply in clean, ordinary Unicode text only. Do NOT manually stylize letters, replace Latin letters with mathematical/Greek/lookalike glyphs, add decorative separators, imitate the sample character-by-character, or mix multiple font families. The server applies the selected font transformation exactly once after the AI reply, so any AI-side font styling causes double conversion and broken/mixed-looking words. Preserve Hindi in correct Devanagari; never transliterate Hindi into Roman script. For Hinglish, keep Hindi in Devanagari and English in ordinary Latin letters. Write a fresh, natural, readable reply with correct spelling and meaning; do not copy reference wording, names, emojis, or decorations. Selected language: ' + managerLanguage + '. ';
+      }
     }
   }
   if (contentRetry) {
