@@ -361,7 +361,7 @@ function applyAutoReplyStyle(text) {
   // L Font Manager ON: apply only its selected formats and font to Auto Replies.
   if (manager.enabled === true) {
     const fontId = String(manager.fontId ?? '');
-    if (/^(?:[1-9]|1[0-2])$/.test(fontId)) {
+    if (/^(?:[1-9]|1[0-3])$/.test(fontId)) {
       let styled = value;
       const lFormats = Array.isArray(manager.formats) ? manager.formats : [];
       for (const format of lFormats) {
