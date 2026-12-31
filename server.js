@@ -617,12 +617,12 @@ function isClearlyPersonalChatMessage(text) {
 }
 function isStandaloneGroupGreeting(text) {
   const value = String(text || '').toLowerCase()
-    .replace(/[\\u200b-\\u200d\\ufeff]/g, ' ')
-    .replace(/[^\\p{L}\\p{N}\\s!?.🌞☀️🌅🌄🌇🌆🌙✨🙏😊🙂👋]/gu, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/[\u200b-\u200d\ufeff]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s!?.🌞☀️🌅🌄🌇🌆🌙✨🙏😊🙂👋]/gu, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   // Only standalone group greetings qualify; direct greetings addressed to one person remain personal chat.
-  return /^(?:(?:good\\s+morning|gm|शुभ\\s*प्रभात|सुप्रभात)(?:\\s+(?:everyone|all|गाइज|दोस्तों|सभी))?|(?:good\\s+afternoon|शुभ\\s*दोपहर)(?:\\s+(?:everyone|all|सभी))?|(?:good\\s+evening|शुभ\\s*संध्या)(?:\\s+(?:everyone|all|सभी))?|(?:good\\s+night|gn|शुभ\\s*रात्रि|शुभ\\s*रात)(?:\\s+(?:everyone|all|सभी))?)[!?.\\s🌞☀️🌅🌄🌇🌆🌙✨🙏😊🙂👋]*$/iu.test(value);
+  return /^(?:(?:good\s+morning|gm|शुभ\s*प्रभात|सुप्रभात)(?:\s+(?:everyone|all|गाइज|दोस्तों|सभी))?|(?:good\s+afternoon|शुभ\s*दोपहर)(?:\s+(?:everyone|all|सभी))?|(?:good\s+evening|शुभ\s*संध्या)(?:\s+(?:everyone|all|सभी))?|(?:good\s+night|gn|शुभ\s*रात्रि|शुभ\s*रात)(?:\s+(?:everyone|all|सभी))?)[!?.\s🌞☀️🌅🌄🌇🌆🌙✨🙏😊🙂👋]*$/iu.test(value);
 }
 function isLikelyShareableContentPost(text, media = null) {
   const value = String(text || '').trim();
