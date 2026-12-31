@@ -2308,6 +2308,35 @@ app.post('/api/keys/:id/check', async (req, res) => {
   item.checkedAt = new Date().toISOString(); settings.updatedAt=new Date().toISOString(); writeSettings(settings);
   res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,quotaResetAt:item.quotaResetAt,checkedAt:item.checkedAt}});
 });
+app.post('/api/keys/check-all', async (req, res) => {
+  const keys = settings.apiKeys.filter(item => item.secret && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
+  const results = [];
+  // Sequential checks avoid flooding provider verification endpoints.
+  for (const item of keys) {
+    try {
+      item.status = await verifyProviderKey(item.provider, item.secret);
+      item.healthMessage = '';
+      item.quotaResetAt = null;
+    } catch (error) {
+      item.status = error.isQuotaError ? 'quota-exceeded' : 'invalid';
+      item.healthMessage = error.isQuotaError ? 'Quota limit reached' : String(error.message || 'Verification failed').slice(0, 180);
+      item.quotaResetAt = error.quotaResetAt || null;
+    }
+    item.checkedAt = new Date().toISOString();
+    results.push({ id: item.id, label: item.label, provider: item.provider, status: item.status, healthMessage: item.healthMessage, quotaResetAt: item.quotaResetAt, checkedAt: item.checkedAt });
+  }
+  settings.updatedAt = new Date().toISOString();
+  writeSettings(settings);
+  res.json({
+    ok: true,
+    total: results.length,
+    active: results.filter(item => item.status === 'active').length,
+    quotaExceeded: results.filter(item => item.status === 'quota-exceeded').length,
+    invalid: results.filter(item => item.status === 'invalid').length,
+    other: results.filter(item => !['active','quota-exceeded','invalid'].includes(item.status)).length,
+    results
+  });
+});
 app.delete('/api/keys/:id', (req, res) => {
   const before = settings.apiKeys.length;
   settings.apiKeys = settings.apiKeys.filter(item => item.id !== req.params.id);
