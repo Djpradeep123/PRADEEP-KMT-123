@@ -401,6 +401,15 @@ function applyAutoReplyStyle(text) {
   return applyPostingStyle(value, settings.postFormat);
 }
 
+function hasFont13MixedScriptPattern(value) {
+  const words = String(value ?? '').match(/[\\p{L}\\p{M}]+/gu) || [];
+  const scripts = words.map(word => /[\\u0900-\\u097F]/u.test(word) ? 'D' : /[A-Za-z]/.test(word) ? 'R' : '').filter(Boolean);
+  const devanagari = scripts.filter(x => x === 'D').length;
+  const roman = scripts.filter(x => x === 'R').length;
+  let switches = 0;
+  for (let i = 1; i < scripts.length; i++) if (scripts[i] !== scripts[i - 1]) switches++;
+  return devanagari >= 2 && roman >= 2 && switches >= 2;
+}
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
   const wordPattern = /[\p{L}\p{M}\p{N}]+/gu;
@@ -785,9 +794,35 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         reply = data.choices?.[0]?.message?.content?.trim() || '';
       }
       if (!reply) throw new Error('Provider returned an empty reply.');
-      // Hinglish intentionally permits Devanagari Hindi mixed with English; do not force Roman-only rewrites.
+      reply = reply.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
+      if (lFontEnabled && String(settings.fontManager?.fontId) === '13' && !hasFont13MixedScriptPattern(reply)) {
+        const retryPrompt = prompt + ' VALIDATION FAILED: Rewrite using alternating Roman-Hindi and Devanagari-Hindi phrases. Include at least two meaningful words in each script and switch scripts at least twice. Roman Hindi must be real Hindi written in Latin letters, not English. No filler. Return only the corrected reply.';
+        let corrected = '';
+        if (provider.includes('gemini')) {
+          const rr = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: retryPrompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 220 } }),
+            signal: AbortSignal.timeout(30000)
+          });
+          const rd = await rr.json().catch(() => ({}));
+          if (!rr.ok) throw makeProviderError(rd, 'Gemini retry HTTP ' + rr.status);
+          corrected = rd.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+        } else if (provider.includes('openai')) {
+          const rr = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
+            body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: retryPrompt }], temperature: 0, max_tokens: 220 }),
+            signal: AbortSignal.timeout(30000)
+          });
+          const rd = await rr.json().catch(() => ({}));
+          if (!rr.ok) throw new Error(rd.error?.message || 'OpenAI retry HTTP ' + rr.status);
+          corrected = rd.choices?.[0]?.message?.content?.trim() || '';
+        }
+        reply = corrected.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
+        if (!hasFont13MixedScriptPattern(reply)) throw new Error('Font 13 reference-pattern validation failed after regeneration; reply was blocked.');
+        addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
+      }
       addBotEvent('API OK', key.label + ' generated a reply.');
-      return stripReplyEmojis(reply.replace(/^```[\s\S]*?\n|```$/g, '').replace(/^\s+|\s+$/g, '')).slice(0, 700);
+      return stripReplyEmojis(reply).slice(0, 700);
     } catch (error) {
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
