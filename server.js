@@ -1405,7 +1405,7 @@ app.post('/api/content/upload', (req, res) => {
 async function extractContentCaptionWithVerification(buffer, mime, operation = 'Content OCR') {
   const inlineImage = { inline_data: { mime_type: mime, data: buffer.toString('base64') } };
   const languageRule = settings.fontManager?.enabled === true
-    ? 'Keep English text in English. For Hindi or other non-English text, transliterate faithfully into natural Hinglish/Roman letters only when necessary for the selected L Font. Never translate the meaning or omit a word.'
+    ? 'Keep English text in English and preserve Hindi/Devanagari text in Devanagari. Do not transliterate or translate the source text for L Font. Apply decorative styling only to Latin letters; preserve all other scripts, emojis, and meaning.'
     : 'Keep the exact language and script visible in the image. Do not translate, transliterate, rewrite, summarize, correct spelling, or invent words.';
   const extractionPrompt = 'Act as a careful OCR transcriber. Read the main Shayari, poem, quote, joke, or meaningful post text in this image. Transcribe EVERY visible line and EVERY word in its original order. Read line by line from beginning to end; do not skip short words, repeated words, words near the edges, or the final line. Preserve punctuation and line breaks. Ignore only clearly separate account handles, page credits, watermarks, signatures, advertisements, and unrelated UI/decorations. Do not confuse decorative font glyphs or emojis with missing letters. ' + languageRule + ' Do NOT add emojis, explanations, labels, or guessed words. If a character is genuinely unreadable, mark only that part as [unclear] rather than silently dropping it. If no main post text is readable, return exactly [NO_TEXT]. Return only the transcription.';
   const first = await generateGeminiWithFailover({
@@ -1626,13 +1626,13 @@ async function runAiPostingCycle(){
   },'AI photo caption');
   let raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
   const hasDevanagari=/[\u0900-\u097F]/.test(raw);
-  const wrongScript=aiLanguage==='Hindi'?!hasDevanagari:hasDevanagari;
+  const wrongScript=aiLanguage==='Hindi'?!hasDevanagari:aiLanguage==='English'&&hasDevanagari;
   if(wrongScript){
    const correction=languageRule+'\nSTRICT CORRECTION: Your previous caption used the wrong language/script. Rewrite the same caption now in the required language and script only. Return only the corrected caption.';
    const retry=await generateGeminiWithFailover({contents:[{parts:[{text:correction},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.4}},'AI caption language correction');
    raw=String(retry.data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');
   }
-  if(!raw||(aiLanguage==='Hindi'?!/[\u0900-\u097F]/.test(raw):/[\u0900-\u097F]/.test(raw)))throw new Error('Gemini did not follow the selected AI content language; caption skipped to prevent wrong-script posting.');
+  if(!raw||(aiLanguage==='Hindi'?!/[\u0900-\u097F]/.test(raw):aiLanguage==='English'&&/[\u0900-\u097F]/.test(raw)))throw new Error('Gemini did not follow the selected AI content language; caption skipped to prevent wrong-script posting.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
   }
   const formatted=applyPostingStyle(job.caption, settings.postFormat);
