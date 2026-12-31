@@ -161,7 +161,6 @@ settings.fontManager = {
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : [],
-  language: ['Hindi', 'English', 'Hinglish'].includes(settings.fontManager?.language) ? settings.fontManager.language : 'Hindi'
 };
 // Clean only byte-for-byte duplicate provider keys already stored by older dashboard versions.
 // Different keys are never merged or deleted automatically.
@@ -700,7 +699,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
   // L Font OFF uses the bot's default Hindi reply language.
   // L Font ON uses the language selected inside Font Manager.
   const managerLanguage = settings.fontManager?.enabled === true
-    ? (['Hindi', 'English', 'Hinglish'].includes(settings.fontManager.language) ? settings.fontManager.language : 'Hindi')
+    ? 'Hindi'
     : 'Hindi';
   const responseLanguageRule = managerLanguage === 'English'
     ? 'REPLY LANGUAGE LOCK: Write the entire reply in natural English only. Do not use Hindi, Devanagari, or Hinglish. Keep names, brands, and technical terms accurate.'
@@ -741,6 +740,9 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     if (reference) {
       prompt += ` L FONT REFERENCE ANALYSIS (MANDATORY FOR EVERY L FONT): Selected Font ${selectedFont}. ORIGINAL REFERENCE: ${reference}. Before writing, analyze this exact sample word by word. For each meaningful word, identify BOTH (a) its actual language and (b) its writing script. These are different things: Hindi written with Latin/Roman letters is still HINDI (Roman Hindi/Hinglish), NOT English. English vocabulary written in Latin letters is English. Hindi written in Devanagari is Hindi. Never classify a word as English merely because it uses Latin letters. Build the reply using the same language/script mixture and the same overall sequence and approximate proportion of segments seen in this selected reference. If the sample alternates Roman-Hindi and Devanagari-Hindi, preserve that alternation naturally in the reply; if it has English words between Hindi segments, preserve those English segments; if it is English-only, reply in English; if it is Hindi-only in Devanagari, reply in Devanagari. Do not convert Roman Hindi to Devanagari, do not convert Devanagari Hindi to Roman letters, and do not translate Hindi into English. HINDI ORTHOGRAPHY QUALITY GATE (MANDATORY): Every Hindi word written in Devanagari must have correct standard spelling, vowel matras (ा ि ी ु ू े ै ो ौ), anusvara/chandrabindu where required, nukta where required, and conjunct letters/half-letters. Do not omit, duplicate, shift, or substitute a matra. Do not invent hybrid spellings or mix Roman characters into Devanagari words. Prefer common, well-established Hindi words when uncertain. Before returning the reply, silently proofread every Devanagari word character by character for spelling, matras, and grammatical agreement; rewrite any doubtful word with a simpler correctly spelled alternative. Never sacrifice Hindi correctness to satisfy decorative formatting. Keep the meaning and spelling of every generated word correct. Apply this rule independently to EACH selected font using its own reference; never reuse another font's pattern. For Font 13 specifically, match the actual near-balanced script-slot sequence in its reference (Roman-Hindi, Devanagari-Hindi, Roman-Hindi, Devanagari-Hindi, then the same observed sequence), not a generic percentage target. The Latin-script words are mostly Hindi transliterations, not English. Keep the vocabulary Hindi-dominant; use genuine English only when clearly present in the incoming post and fitting a reference slot. Do not output all-Roman or all-Devanagari replies. For decorative/ambiguous samples (such as symbol-heavy references), infer only words that can actually be identified; do not invent a language classification from glyph appearance alone, and use the identifiable script/language pattern plus the incoming post as a guide. OUTPUT / RENDERING: First generate clean, correctly spelled text in the required language/script pattern. Then the server applies the selected font exactly once. Do not manually replace letters with decorative glyphs, add the reference's symbols, or copy its wording. Preserve Devanagari and emoji unchanged. Match the selected font's own visual style through its existing renderer, without changing the words or their language. Font 13's signature opening and closing frame are added by the server; never type them in the AI reply. Ignore the Dashboard language setting while L Font is enabled.`;
     }
+  }
+  if (lFontEnabled) {
+    prompt += ' FINAL L FONT OVERRIDE — THIS RULE OVERRIDES ALL EARLIER LANGUAGE, SCRIPT, STYLE, AND FORMAT INSTRUCTIONS: Ignore Dashboard AI Language and do not use any separately selected language. Read the selected Font Manager reference itself and infer its language, scripts, word-language mix, script order, spacing, punctuation, symbols, emoji placement, line structure, and visual rhythm. Generate a NEW reply relevant to the incoming post, using the same language and script pattern shown by that selected reference. Do not translate, transliterate, normalize, or convert the reference pattern into generic Hindi, English, or Hinglish. Romanized Hindi is Hindi, not English. Keep Devanagari Hindi in Devanagari and genuine English in English wherever the reference indicates. Match only identifiable features; never invent unreadable words or corrupt spelling. Each font is independent: use only the currently selected font reference, never another font sample. Do not copy reference wording. The server renderer applies the selected decorative font once; do not manually type decorative glyphs or the Font 13 frame. Preserve the selected font reference pattern over generic reply-style preferences, while keeping the reply relevant, safe, natural, and grammatically correct. Output only the reply body. ';
   }
   if (contentRetry) {
     prompt += ' IMPORTANT CONTENT RE-CHECK: The previous classification was too conservative. This message has strong signs of being a standalone shared post (for example a quote, thought, joke, poem, meme caption, or stylized Roman Hindi/English post). Do not skip it because it is written in ALL CAPS, decorative Unicode, Romanized Hindi/Hinglish, has spelling variations, is short, emotional, poetic, humorous, or contains emojis. For understandable safe standalone Shayari, jokes, quotes, captions, and media posts, write one brief relevant comment based on the actual meaning or visible content. Keep the personal-conversation, other-member-thread, and safety exclusions unchanged. Skip only if it is unmistakably personal chat or if the existing safety rules require [SKIP]. The safety rules above remain mandatory and cannot be overridden. ';
@@ -1556,7 +1558,7 @@ async function runContentPostingCycle() {
 
 
 app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
-app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';if(settings.fontManager&&typeof settings.fontManager==='object')settings.fontManager.language=settings.aiLanguage;settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
+app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
 app.post('/api/manual/texts', (req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
@@ -2102,25 +2104,15 @@ app.put('/api/font-manager', (req, res) => {
     if (postFormat && !['B','I','M','F','Q','H','N'].includes(postFormat)) {
       return res.status(400).json({ ok: false, error: 'Choose a valid Self Chat formatting style.' });
     }
-    const language = String(req.body?.language || 'Hindi');
-    if (!['Hindi', 'English', 'Hinglish'].includes(language)) {
-      return res.status(400).json({ ok: false, error: 'Choose Hindi, English, or Hinglish for the selected font.' });
-    }
-    // Keep one shared language choice for Auto Reply and Font Manager.
-    settings.aiLanguage = language;
-    settings.fontManager = {
-      enabled: req.body?.enabled === true,
-      fontId,
-      formats,
-      language
-    };
+    // L Font has no separate language selector; infer language/script from the selected reference.
+    settings.fontManager = { enabled: req.body?.enabled === true, fontId, formats };
     settings.postFormat = postFormat;
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const saved = persisted.fontManager;
     if (!saved || saved.enabled !== settings.fontManager.enabled ||
-        String(saved.fontId) !== fontId || saved.language !== language || !Array.isArray(saved.formats) ||
+        String(saved.fontId) !== fontId || !Array.isArray(saved.formats) ||
         JSON.stringify([...saved.formats].sort()) !== JSON.stringify([...formats].sort()) ||
         String(persisted.postFormat || '') !== postFormat) {
       throw new Error('Font settings could not be verified on disk.');
