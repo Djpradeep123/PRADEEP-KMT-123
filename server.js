@@ -411,9 +411,9 @@ function hasFont13MixedScriptPattern(value) {
   // Script check only: Roman Hindi (Duniya, Hum, Apne, Me) is Hindi,
   // not English. Latin letters alone cannot identify a word's language.
   // Short replies are valid when both reference scripts appear at least once.
-  const words = String(value ?? '').normalize('NFKC').match(/[\\p{L}\\p{M}]+/gu) || [];
+  const words = String(value ?? '').normalize('NFKC').match(/[\p{L}\p{M}]+/gu) || [];
   const scripts = words.map(word => {
-    if (/[\\u0900-\\u097F]/u.test(word)) return 'D';
+    if (/[\u0900-\u097F]/u.test(word)) return 'D';
     if (/[A-Za-z]/u.test(word)) return 'R';
     return '';
   }).filter(Boolean);
