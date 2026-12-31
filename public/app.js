@@ -134,7 +134,7 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
     $('#font-manager-language').value = ['Hindi', 'English', 'Hinglish'].includes(fm.language) ? fm.language : 'Hindi';
-    const fontId = /^(?:[1-9]|1[0-2])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
+    const fontId = /^(?:[1-9]|1[0-3])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
     $$('.font-format-choice').forEach(input => {
