@@ -402,13 +402,25 @@ function applyAutoReplyStyle(text) {
 }
 
 function hasFont13MixedScriptPattern(value) {
-  const words = String(value ?? '').match(/[\p{L}\p{M}]+/gu) || [];
-  const scripts = words.map(word => /[\u0900-\u097F]/u.test(word) ? 'D' : /[A-Za-z]/.test(word) ? 'R' : '').filter(Boolean);
+  // Validate the clean AI body before decorative glyph conversion. Font 13's
+  // reference alternates Roman-Hindi and Devanagari-Hindi segments; Latin
+  // script alone must never be treated as proof of English vocabulary.
+  const words = String(value ?? '').normalize('NFKC').match(/[\p{L}\p{M}]+/gu) || [];
+  const scripts = words.map(word => {
+    if (/[\u0900-\u097F]/u.test(word)) return 'D';
+    if (/[A-Za-z]/u.test(word)) return 'R';
+    return '';
+  }).filter(Boolean);
   const devanagari = scripts.filter(x => x === 'D').length;
   const roman = scripts.filter(x => x === 'R').length;
   let switches = 0;
-  for (let i = 1; i < scripts.length; i++) if (scripts[i] !== scripts[i - 1]) switches++;
-  return devanagari >= 2 && roman >= 2 && switches >= 2;
+  for (let i = 1; i < scripts.length; i++) {
+    if (scripts[i] !== scripts[i - 1]) switches++;
+  }
+  // Require both scripts to be meaningful and the reference's alternating
+  // Roman-first / Roman-last rhythm; a single incidental word cannot pass.
+  return devanagari >= 2 && roman >= 2 && switches >= 3 &&
+    scripts[0] === 'R' && scripts[scripts.length - 1] === 'R';
 }
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
@@ -1243,7 +1255,9 @@ async function handleAutoReplyMessage(sock, message) {
     // Auto Reply must never include the sender's name or profile label.
     // Apply the selected reply styling to the reply body only.
     const namedReply = applyAutoReplyStyle(emojiReadyReply);
-    const reply = emojiReadyReply;
+    // Store the exact final text sent to WhatsApp so duplicate/context checks
+    // compare against the actual L Font output, not the unstyled draft.
+    const reply = namedReply;
     if (isBotPrivateInfoRequest(text)) addBotEvent('PRIVATE INFO BLOCKED', 'Private information request redirected to Pradeep KMT.');
     await sendAutoReplyWhatsAppMessage(sock, groupId, { text: namedReply }, { quoted: message });
     markAutoReplySeen();
