@@ -741,6 +741,27 @@ function apiKeyStatus(key) {
  if(status==='unverified')return {label:'UNVERIFIED',hint:'Not verified yet',tone:'muted'};
  return {label:'CHECKING',hint:'Status not confirmed',tone:'muted'};
 }
+const checkAllApisButton = $('#check-all-apis');
+if (checkAllApisButton) checkAllApisButton.addEventListener('click', async () => {
+  const note = $('#check-all-apis-note');
+  checkAllApisButton.disabled = true;
+  checkAllApisButton.textContent = 'Checking all keys…';
+  if (note) note.textContent = 'हर Key की जाँच की जा रही है। कृपया प्रतीक्षा करें।';
+  try {
+    const response = await fetch('/api/keys/check-all', { method: 'POST' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Check All failed');
+    await renderApiKeys();
+    if (note) note.textContent = 'जाँच पूरी · ' + data.total + ' कुल · ' + data.active + ' Active · ' + data.quotaExceeded + ' Quota · ' + data.invalid + ' Invalid · ' + data.other + ' अन्य';
+    showToast('सभी API Keys की जाँच पूरी हुई।');
+  } catch (error) {
+    if (note) note.textContent = error.message || 'सभी Keys की जाँच नहीं हो पाई।';
+    showToast('Check All पूरा नहीं हुआ।', 'error');
+  } finally {
+    checkAllApisButton.disabled = false;
+    checkAllApisButton.textContent = 'Check All API Keys';
+  }
+});
 async function renderApiKeys(){
  try{
   const r=await fetch('/api/settings',{cache:'no-store'}),d=await r.json(),list=$('#api-key-list');if(!list)return;list.replaceChildren();
