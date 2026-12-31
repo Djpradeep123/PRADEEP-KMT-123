@@ -402,8 +402,8 @@ function applyAutoReplyStyle(text) {
 }
 
 function hasFont13MixedScriptPattern(value) {
-  const words = String(value ?? '').match(/[\\p{L}\\p{M}]+/gu) || [];
-  const scripts = words.map(word => /[\\u0900-\\u097F]/u.test(word) ? 'D' : /[A-Za-z]/.test(word) ? 'R' : '').filter(Boolean);
+  const words = String(value ?? '').match(/[\p{L}\p{M}]+/gu) || [];
+  const scripts = words.map(word => /[\u0900-\u097F]/u.test(word) ? 'D' : /[A-Za-z]/.test(word) ? 'R' : '').filter(Boolean);
   const devanagari = scripts.filter(x => x === 'D').length;
   const roman = scripts.filter(x => x === 'R').length;
   let switches = 0;
