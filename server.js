@@ -157,7 +157,7 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.fontManager = {
   enabled: settings.fontManager?.enabled === true,
-  fontId: /^(?:[1-9]|1[0-2])$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  fontId: /^(?:[1-9]|1[0-3])$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : [],
@@ -230,7 +230,8 @@ const CUSTOM_FONT_ALPHABETS = {
   9: '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙',
   10: '𝛂𝛃𝛄𝛅𝛆𝛇𝛈𝛉𝛊𝛋𝛌𝛍𝛎𝛏𝛐𝛑𝛒𝛔𝛕𝛖𝛗𝛘𝛙𝛚𝛜𝛝',
   11: '𝛼𝛽𝛾𝛿𝜀𝜁𝜂𝜃𝜄𝜅𝜆𝜇𝜈𝜉𝜊𝜋𝜌𝜎𝜏𝜐𝜑𝜒𝜓𝜔𝜖𝜗',
-  12: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
+  12: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ',
+  13: 'ɑɓƈɗεғɠɦɪʝƙʟɱɳσρզɾʂƭυѵωχყʐ'
 };
 const CUSTOM_FONT_UPPER = {
   1: 'ΛƁƇÐƐҒƓӇƖЈҠԼΜŊӨƤǪƦՏƬƲѴԜҲƳȤ',
@@ -244,7 +245,8 @@ const CUSTOM_FONT_UPPER = {
   9: '🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉',
   10: '𝚨𝚩𝚪𝚫𝚬𝚭𝚮𝚯𝚰𝚱𝚲𝚳𝚴𝚵𝚶𝚷𝚸𝚹𝚺𝚻𝚼𝚽𝚾𝚿𝛀𝛁',
   11: '𝛢𝛣𝛤𝛥𝛦𝛧𝛨𝛩𝛪𝛫𝛬𝛭𝛮𝛯𝛰𝛱𝛲𝛳𝛴𝛵𝛶𝛷𝛸𝛹𝛺𝛻',
-  12: '🅰🅱🅲🅳🅴🅵🅶🅷🅸🅹🅺🅻🅼🅽🅾🅿🆀🆁🆂🆃🆄🆅🆆🆇🆈🆉'
+  12: '🅰🅱🅲🅳🅴🅵🅶🅷🅸🅹🅺🅻🅼🅽🅾🅿🆀🆁🆂🆃🆄🆅🆆🆇🆈🆉',
+  13: '𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭'
 };
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
@@ -258,7 +260,7 @@ function applyCustomFont(text, fontId) {
   // Font 08 uses one regional-indicator code point per initial. Keep these
   // code points separate; Intl.Segmenter groups adjacent indicators into flags.
   const upper = Number(id) === 8 ? Array.from(upperText) : splitGlyphs(upperText);
-  if (!/^(?:[1-9]|1[0-2])$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
+  if (!/^(?:[1-9]|1[0-3])$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
   // Apply the selected decorative glyph to the first Latin letter of EVERY word.
@@ -266,7 +268,9 @@ function applyCustomFont(text, fontId) {
   let insideWord = false;
   return splitGlyphs(value).map(glyph => {
     if (/^[A-Za-z]$/.test(glyph)) {
-      const output = (id === '10' || id === '11')
+      const output = id === '13'
+        ? (glyph === glyph.toUpperCase() ? (upperMap.get(glyph) || glyph) : (lowerMap.get(glyph) || glyph))
+        : (id === '10' || id === '11')
         ? (glyph === glyph.toUpperCase()
             ? (upperMap.get(glyph) || lowerMap.get(glyph.toLowerCase()) || glyph)
             : (lowerMap.get(glyph) || glyph))
@@ -2080,8 +2084,8 @@ app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reason
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^(?:[1-9]|1[0-2])$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the twelve built-in fonts.' });
+    if (!/^(?:[1-9]|1[0-3])$/.test(fontId)) {
+      return res.status(400).json({ ok: false, error: 'Choose one of the thirteen built-in fonts.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
