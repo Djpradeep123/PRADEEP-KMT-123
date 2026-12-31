@@ -818,8 +818,11 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
           corrected = rd.choices?.[0]?.message?.content?.trim() || '';
         }
         reply = corrected.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
-        if (!hasFont13MixedScriptPattern(reply)) throw new Error('Font 13 reference-pattern validation failed after regeneration; reply was blocked.');
-        addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
+        if (!hasFont13MixedScriptPattern(reply)) {
+          addBotEvent('L FONT WARNING', 'Font 13 mixed-script check did not fully match; keeping the regenerated reply instead of treating this as an API-key failure.');
+        } else {
+          addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
+        }
       }
       addBotEvent('API OK', key.label + ' generated a reply.');
       return stripReplyEmojis(reply).slice(0, 700);
