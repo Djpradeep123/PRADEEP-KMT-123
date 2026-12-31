@@ -391,8 +391,8 @@ function applyAutoReplyStyle(text) {
       const fontStyled = applyCustomFont(styled, fontId);
       // Font 13 must retain the exact reference's signature frame on every reply.
       if (fontId === '13') {
-        const body = String(fontStyled).replace(/^🥀_🦋\\"••⊰\\s*/, '').replace(/♥️●─┼✪\\s*$/, '').trim();
-        return '🥀_🦋\\"••⊰ ' + body + ' ♥️●─┼✪';
+        const body = String(fontStyled).replace(/^🥀_🦋["]••⊰\s*/, '').replace(/♥️●─┼✪\s*$/, '').trim();
+        return '🥀_🦋"••⊰ ' + body + ' ♥️●─┼✪';
       }
       return fontStyled;
     }
