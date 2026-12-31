@@ -265,10 +265,16 @@ function applyCustomFont(text, fontId) {
   // Font 13 follows the supplied mixed-Unicode reference: transform every
   // Latin character, while leaving Devanagari, punctuation and emoji intact.
   if (id === '13') {
-    const refLower = {
+    // Preserve known reference glyphs and fill every other lowercase
+    // letter from the complete Font 13 alphabet.
+    const baseLowerGlyphs = splitGlyphs(CUSTOM_FONT_ALPHABETS[13]);
+    const refLower = Object.fromEntries(
+      Array.from('abcdefghijklmnopqrstuvwxyz', (letter, index) => [letter, baseLowerGlyphs[index]])
+    );
+    Object.assign(refLower, {
       a: 'α', e: 'ɘ', h: 'ɦ', i: 'ɪ', m: 'ɱ', n: 'ɳ',
       p: 'ρ', r: 'ɤ', u: 'υ', y: 'у'
-    };
+    });
     const refUpper = {
       A: '𝗔', B: '𝗕', C: '𝗖', D: '𝗗', E: '𝗘', F: '𝗙',
       G: '𝗚', H: '𝐇', I: '𝗜', J: '𝗝', K: '𝗞', L: '𝗟',
@@ -402,25 +408,16 @@ function applyAutoReplyStyle(text) {
 }
 
 function hasFont13MixedScriptPattern(value) {
-  // Validate the clean AI body before decorative glyph conversion. Font 13's
-  // reference alternates Roman-Hindi and Devanagari-Hindi segments; Latin
-  // script alone must never be treated as proof of English vocabulary.
-  const words = String(value ?? '').normalize('NFKC').match(/[\p{L}\p{M}]+/gu) || [];
+  // Script check only: Roman Hindi (Duniya, Hum, Apne, Me) is Hindi,
+  // not English. Latin letters alone cannot identify a word's language.
+  // Short replies are valid when both reference scripts appear at least once.
+  const words = String(value ?? '').normalize('NFKC').match(/[\\p{L}\\p{M}]+/gu) || [];
   const scripts = words.map(word => {
-    if (/[\u0900-\u097F]/u.test(word)) return 'D';
+    if (/[\\u0900-\\u097F]/u.test(word)) return 'D';
     if (/[A-Za-z]/u.test(word)) return 'R';
     return '';
   }).filter(Boolean);
-  const devanagari = scripts.filter(x => x === 'D').length;
-  const roman = scripts.filter(x => x === 'R').length;
-  let switches = 0;
-  for (let i = 1; i < scripts.length; i++) {
-    if (scripts[i] !== scripts[i - 1]) switches++;
-  }
-  // Require both scripts to be meaningful and the reference's alternating
-  // Roman-first / Roman-last rhythm; a single incidental word cannot pass.
-  return devanagari >= 2 && roman >= 2 && switches >= 3 &&
-    scripts[0] === 'R' && scripts[scripts.length - 1] === 'R';
+  return scripts.includes('D') && scripts.includes('R');
 }
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
@@ -808,7 +805,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       if (!reply) throw new Error('Provider returned an empty reply.');
       reply = reply.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
       if (lFontEnabled && String(settings.fontManager?.fontId) === '13' && !hasFont13MixedScriptPattern(reply)) {
-        const retryPrompt = prompt + ' VALIDATION FAILED: Rewrite using alternating Roman-Hindi and Devanagari-Hindi phrases. Include at least two meaningful words in each script and switch scripts at least twice. Roman Hindi must be real Hindi written in Latin letters, not English. No filler. Return only the corrected reply.';
+        const retryPrompt = prompt + ' VALIDATION FAILED: Rewrite naturally using BOTH Roman-Hindi and Devanagari-Hindi. Roman Hindi words such as Duniya, Hum, Apne and Me are Hindi, not English. A short reply may use just one meaningful word in each script; do not add filler or force extra switches. Do not replace Roman Hindi with an all-English phrase. Preserve meaning and return only the corrected reply.';
         let corrected = '';
         if (provider.includes('gemini')) {
           const rr = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
@@ -831,7 +828,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         }
         reply = corrected.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
         if (!hasFont13MixedScriptPattern(reply)) {
-          addBotEvent('L FONT WARNING', 'Font 13 mixed-script check did not fully match; keeping the regenerated reply instead of treating this as an API-key failure.');
+          addBotEvent('L FONT WARNING', 'The provider did not return both scripts after one retry. Reply is kept to avoid dropping an otherwise eligible group post; this check cannot identify Roman Hindi versus English vocabulary.');
         } else {
           addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
         }
