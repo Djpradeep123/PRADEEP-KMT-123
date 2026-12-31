@@ -263,6 +263,26 @@ function applyCustomFont(text, fontId) {
   if (!/^(?:[1-9]|1[0-3])$/.test(id) || lower.length !== 26 || upper.length !== 26) return value;
   const lowerMap = new Map(Array.from('abcdefghijklmnopqrstuvwxyz', (ch, i) => [ch, lower[i]]));
   const upperMap = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (ch, i) => [ch, upper[i]]));
+  // Font 13 follows the supplied mixed-Unicode reference: transform every
+  // Latin character, while leaving Devanagari, punctuation and emoji intact.
+  if (id === '13') {
+    const refLower = {
+      a: 'α', e: 'ɘ', h: 'ɦ', i: 'ɪ', m: 'ɱ', n: 'ɳ',
+      p: 'ρ', u: 'υ', y: 'у'
+    };
+    const refUpper = {
+      A: '𝗔', B: '𝗕', C: '𝗖', D: '𝗗', E: '𝗘', F: '𝗙',
+      G: '𝗚', H: '𝐇', I: '𝗜', J: '𝗝', K: '𝗞', L: '𝗟',
+      M: '𝐌', N: '𝗡', O: '𝗢', P: '𝗣', Q: '𝗤', R: '𝗥',
+      S: '𝗦', T: '𝗧', U: '𝗨', V: '𝗩', W: '𝗪', X: '𝗫',
+      Y: '𝗬', Z: '𝗭'
+    };
+    return splitGlyphs(value).map(glyph => {
+      if (/^[A-Z]$/.test(glyph)) return refUpper[glyph] || glyph;
+      if (/^[a-z]$/.test(glyph)) return refLower[glyph] || lowerMap.get(glyph) || glyph;
+      return glyph;
+    }).join('');
+  }
   // Apply the selected decorative glyph to the first Latin letter of EVERY word.
   // Keep the remaining letters, punctuation, emoji and non-Latin scripts unchanged.
   let insideWord = false;
