@@ -1995,7 +1995,8 @@ async function generateFbaContent() {
       continue;
     }
     if (language === 'Hindi' && !/[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने Hindi Devanagari के बजाय गलत भाषा दी।');
-    if (language !== 'Hindi' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने चुनी हुई भाषा के बजाय Devanagari दी।');
+    if (language === 'English' && /[\u0900-\u097F]/.test(raw)) throw new Error('FBA AI ने English के बजाय Devanagari दी।');
+    if (language === 'Hinglish' && (!/[\u0900-\u097F]/.test(raw) || !/[A-Za-z]/.test(raw))) throw new Error('FBA AI ने Hinglish के लिए Hindi और English दोनों scripts नहीं दीं।');
     const key = normalizeFbaText(formattedRaw);
     if (!key || recentItems.some(item => normalizeFbaText(item.text) === key) || isFbaNearDuplicate(formattedRaw, recentItems)) {
       lastDuplicate = formattedRaw.slice(0, 300);
