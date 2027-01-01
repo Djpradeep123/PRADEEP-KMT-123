@@ -255,7 +255,7 @@ function detectCustomFontMap(reference) {
     ? [...new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(String(reference))].map(x=>x.segment)
     : Array.from(String(reference));
   for (const glyph of glyphs) {
-    const decomposed = glyph.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'');
+    const decomposed = glyph.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
     let letter = /^[A-Za-z]$/.test(decomposed) ? decomposed.toLowerCase() : confusables[glyph.toLowerCase()];
     if (!letter || !/^[a-z]$/.test(letter)) continue;
     if (glyph === glyph.toUpperCase() && glyph !== glyph.toLowerCase()) upper[letter] = glyph;
@@ -2274,7 +2274,7 @@ app.post('/api/font-manager/custom', (req, res) => {
     const nextId = Math.max(13, ...customFonts.map(item => Number(item.id) || 13)) + 1;
     const font = {id:String(nextId),name:'Custom Font '+String(nextId),reference,mapping,addedAt:new Date().toISOString()};
     settings.customFonts = [...customFonts, font].slice(-100);
-    settings.fontManager = {...(settings.fontManager||{}),fontId:String(nextId)};
+    settings.fontManager = {...(settings.fontManager||{}),enabled:true,fontId:String(nextId)};
     settings.updatedAt = new Date().toISOString();
     writeSettings(settings);
     const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE,'utf8'));
