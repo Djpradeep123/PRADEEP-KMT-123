@@ -408,6 +408,46 @@ function applyAutoReplyStyle(text) {
   return applyPostingStyle(value, settings.postFormat);
 }
 
+function transliterateHindiWordToRoman(word) {
+  const chars = [...String(word || '')];
+  const consonants = {
+    'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'ṅ','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'ñ',
+    'ट':'ṭ','ठ':'ṭh','ड':'ḍ','ढ':'ḍh','ण':'ṇ','त':'t','थ':'th','द':'d','ध':'dh','न':'n',
+    'प':'p','फ':'ph','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','व':'v',
+    'श':'sh','ष':'ṣ','स':'s','ह':'h','ळ':'ḷ','क़':'q','ख़':'kh','ग़':'gh','ज़':'z','फ़':'f','ड़':'ṛ','ढ़':'ṛh'
+  };
+  const independent = {'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ऋ':'ri','ए':'e','ऐ':'ai','ओ':'o','औ':'au'};
+  const matras = {'ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','ृ':'ri','े':'e','ै':'ai','ो':'o','ौ':'au'};
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (independent[ch]) { out += independent[ch]; continue; }
+    if (consonants[ch]) {
+      let base = consonants[ch];
+      if (chars[i + 1] === '़') { base += '़'; i++; }
+      out += base;
+      if (matras[chars[i + 1]]) out += matras[chars[++i]];
+      else if (chars[i + 1] === '्') i++;
+      else out += 'a';
+      continue;
+    }
+    if (matras[ch]) { out += matras[ch]; continue; }
+    if (ch === 'ं') { out += 'n'; continue; }
+    if (ch === 'ँ') { out += 'n'; continue; }
+    if (ch === 'ः') { out += 'h'; continue; }
+    if (ch === '़' || ch === '्') continue;
+    out += ch;
+  }
+  return out;
+}
+function applyFont13AlternatingScript(value) {
+  let wordIndex = 0;
+  return String(value ?? '').replace(/[\u0900-\u097f]+/gu, word => {
+    const useRoman = wordIndex % 2 === 0;
+    wordIndex++;
+    return useRoman ? transliterateHindiWordToRoman(word) : word;
+  });
+}
 function hasFont13MixedScriptPattern(value) {
   // Validate the visible script sequence only. A fixed dictionary caused false
   // rejections for valid Roman-Hindi words that were not in the whitelist.
@@ -758,7 +798,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
     }
   }
   if (lFontEnabled) {
-    prompt += ' FINAL L FONT OVERRIDE — THIS RULE OVERRIDES ALL EARLIER LANGUAGE, SCRIPT, STYLE, AND FORMAT INSTRUCTIONS: Ignore Dashboard AI Language and do not use any separately selected language. Read the selected Font Manager reference itself and infer its language, scripts, word-language mix, script order, spacing, punctuation, symbols, emoji placement, line structure, and visual rhythm. Generate a NEW reply relevant to the incoming post, using the same language and script pattern shown by that selected reference. FOR FONT 13, STRICT WORD-BY-WORD ALTERNATION IS MANDATORY: the first body word must be Roman Hindi, the second Devanagari Hindi, the third Roman Hindi, the fourth Devanagari Hindi, and continue R-D-R-D for every word until the reply ends. Here "Roman Hindi" means a real Hindi word written in Latin letters, not English. Never place two Latin words adjacent or two Devanagari words adjacent. Do not write complete English phrases. If the natural first draft does not fit, rewrite the sentence with simpler words until every word fits the alternating slots. Never relax alternation for fluency and never add meaningless filler. Do not translate, transliterate, normalize, or convert the reference pattern into generic Hindi, English, or Hinglish. Romanized Hindi is Hindi, not English. Keep Devanagari Hindi in Devanagari and genuine English in English wherever the reference indicates. Match only identifiable features; never invent unreadable words or corrupt spelling. Each font is independent: use only the currently selected font reference, never another font sample. Do not copy reference wording. The server renderer applies the selected decorative font once; do not manually type decorative glyphs or the Font 13 frame. Preserve the selected font reference pattern over generic reply-style preferences, while keeping the reply relevant, safe, natural, and grammatically correct. Output only the reply body. ';
+    prompt += ' FINAL L FONT OVERRIDE — THIS RULE OVERRIDES ALL EARLIER LANGUAGE, SCRIPT, STYLE, AND FORMAT INSTRUCTIONS: Ignore Dashboard AI Language and do not use any separately selected language. Read the selected Font Manager reference itself and infer its language, scripts, word-language mix, script order, spacing, punctuation, symbols, emoji placement, line structure, and visual rhythm. Generate a NEW reply relevant to the incoming post, using the same language and script pattern shown by that selected reference. FOR FONT 13, write the reply as simple, natural, grammatically correct Hindi using Devanagari script ONLY. Do not use Roman letters, English words, decorative Unicode, or emoji in the body. The server will convert alternate Hindi words into Roman-Hindi transliteration to create the exact Roman-Hindi / Devanagari word-by-word reference pattern. Keep the sentence short and relevant. Do not translate, transliterate, normalize, or convert the reference pattern into generic Hindi, English, or Hinglish. Romanized Hindi is Hindi, not English. Keep Devanagari Hindi in Devanagari and genuine English in English wherever the reference indicates. Match only identifiable features; never invent unreadable words or corrupt spelling. Each font is independent: use only the currently selected font reference, never another font sample. Do not copy reference wording. The server renderer applies the selected decorative font once; do not manually type decorative glyphs or the Font 13 frame. Preserve the selected font reference pattern over generic reply-style preferences, while keeping the reply relevant, safe, natural, and grammatically correct. Output only the reply body. ';
   }
   if (contentRetry) {
     prompt += ' IMPORTANT CONTENT RE-CHECK: The previous classification was too conservative. This message has strong signs of being a standalone shared post (for example a quote, thought, joke, poem, meme caption, or stylized Roman Hindi/English post). Do not skip it because it is written in ALL CAPS, decorative Unicode, Romanized Hindi/Hinglish, has spelling variations, is short, emotional, poetic, humorous, or contains emojis. For understandable safe standalone Shayari, jokes, quotes, captions, and media posts, write one brief relevant comment based on the actual meaning or visible content. Keep the personal-conversation, other-member-thread, and safety exclusions unchanged. Skip only if it is unmistakably personal chat or if the existing safety rules require [SKIP]. The safety rules above remain mandatory and cannot be overridden. ';
@@ -802,37 +842,15 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       }
       if (!reply) throw new Error('Provider returned an empty reply.');
       reply = reply.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
-      if (lFontEnabled && String(settings.fontManager?.fontId) === '13' && !hasFont13MixedScriptPattern(reply)) {
-        const retryPrompt = prompt + ' VALIDATION FAILED — STRICT WORD-BY-WORD SCRIPT ALTERNATION REQUIRED. Rewrite the complete reply so its words follow exactly: Roman-Hindi, Devanagari-Hindi, Roman-Hindi, Devanagari-Hindi, repeating. The first word must be Roman Hindi. Every Latin-script word must be a recognizable Hindi word written in Latin letters; English words and adjacent Latin words are invalid. Never put two Devanagari words next to each other. Keep it meaningful and relevant, using simple words if needed. Return only the corrected reply.';
-        let corrected = '';
-        if (provider.includes('gemini')) {
-          const rr = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: retryPrompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 220 } }),
-            signal: AbortSignal.timeout(30000)
-          });
-          const rd = await rr.json().catch(() => ({}));
-          if (!rr.ok) throw makeProviderError(rd, 'Gemini retry HTTP ' + rr.status);
-          corrected = rd.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
-        } else if (provider.includes('openai')) {
-          const rr = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.secret },
-            body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: retryPrompt }], temperature: 0, max_tokens: 220 }),
-            signal: AbortSignal.timeout(30000)
-          });
-          const rd = await rr.json().catch(() => ({}));
-          if (!rr.ok) throw new Error(rd.error?.message || 'OpenAI retry HTTP ' + rr.status);
-          corrected = rd.choices?.[0]?.message?.content?.trim() || '';
-        }
-        reply = corrected.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
+      if (lFontEnabled && String(settings.fontManager?.fontId) === '13') {
+        // Deterministically create the reference's alternating script pattern
+        // after the AI writes a clean Hindi sentence. No repeated provider retry.
+        reply = applyFont13AlternatingScript(reply);
         if (!hasFont13MixedScriptPattern(reply)) {
-          // Never send a known-invalid Font 13 layout. Continue to the next
-          // configured provider; if none can satisfy the reference, fail closed.
-          addBotEvent('L FONT REJECTED', 'Provider failed the strict Roman-Hindi/Devanagari word sequence after one correction. Skipping this reply instead of cycling through every API key.');
-          throw new Error('Font 13 validation failed: expected strict Roman-Hindi/Devanagari word-by-word alternation.');
-        } else {
-          addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
+          addBotEvent('L FONT REJECTED', 'Font 13 formatter could not build the alternating script sequence.');
+          throw new Error('Font 13 formatter failed to build the Roman-Hindi/Devanagari sequence.');
         }
+        addBotEvent('L FONT VALIDATED', 'Font 13 alternating script sequence applied by server formatter.');
       }
       addBotEvent('API OK', key.label + ' generated a reply.');
       // Font 13 keeps model-authored emojis in reference-like positions.
