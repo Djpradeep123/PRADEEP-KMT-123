@@ -414,14 +414,18 @@ function hasFont13MixedScriptPattern(value) {
   const normalized = String(value ?? '').normalize('NFKC').toLowerCase();
   const hasDevanagari = /[\u0900-\u097F]/u.test(normalized);
   const romanHindiWords = new Set([
-    'aap','apna','apne','apni','aur','bahut','bhi','dil','duniya','hai','hain',
-    'ho','hum','humein','kaha','kaisa','kaise','kaisi','ki','kya','mein','me',
-    'mera','meri','mere','mast','mil','mile','nahi','nahin','naye','par','pyar',
-    'raha','rahe','rahi','safar','sahi','se','tera','teri','tere','tum','yaad',
-    'ye','yeh','zindagi','waqt','khushi','khud','sab','bas','kabhi','koi'
+    'a','aap','ab','acha','achha','apna','apne','apni','aur','baat','baatein',
+    'bahar','bahut','bhar','bhi','chalo','din','dil','duniya','hai','hain','ho',
+    'hum','humein','kaha','kaisa','kaise','kaisi','ki','kya','mein','me','mera',
+    'meri','mere','mast','mat','mil','mile','nahi','nahin','naya','naye','par',
+    'pyar','raha','rahe','rahi','raat','sach','safar','sahi','se','tera','teri',
+    'tere','thakan','toh','tum','yaad','ye','yeh','zindagi','waqt','khushi',
+    'khud','sab','bas','kabhi','koi','nikalti','nikalta','nikalte','bolne',
+    'mauka','dijiye','unhe','unhen','unki','unka','kar','karo','kare','kya'
   ]);
   const words = normalized.match(/[a-z]+/gu) || [];
-  return hasDevanagari && words.some(word => romanHindiWords.has(word));
+  const romanHindi = words.filter(word => romanHindiWords.has(word));
+  return hasDevanagari && romanHindi.length >= 1;
 }
 function formatImportantWords(text) {
   const stop = new Set(["और","लेकिन","मगर","तुम","तेरी","तेरा","तेरे","मेरी","मेरा","मेरे","है","हैं","था","थी","थे","को","की","का","के","से","में","पर","जो","ये","यह","वो","वह","हम","मैं","हूँ","हो","भी","तो","एक","नहीं","न","ही","अपनी","अपने","अपना","लिए","जब","तक","अगर","कभी","बहुत","जैसे","जिस","उस","उन","इस","उनकी","उनका","उनके"]);
@@ -803,7 +807,7 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       if (!reply) throw new Error('Provider returned an empty reply.');
       reply = reply.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
       if (lFontEnabled && String(settings.fontManager?.fontId) === '13' && !hasFont13MixedScriptPattern(reply)) {
-        const retryPrompt = prompt + ' VALIDATION FAILED: Rewrite naturally using BOTH Roman-Hindi and Devanagari-Hindi. Roman Hindi words such as Duniya, Hum, Apne and Me are Hindi, not English. A short reply may use just one meaningful word in each script; do not add filler or force extra switches. Do not replace Roman Hindi with an all-English phrase. Preserve meaning and return only the corrected reply.';
+        const retryPrompt = prompt + ' VALIDATION FAILED — DO NOT RETURN THE SAME SCRIPT AGAIN. The previous draft was rejected because it did not contain a genuine Roman-Hindi segment. Rebuild the reply in this exact order: (1) a meaningful, natural Roman-Hindi phrase, (2) a meaningful Devanagari-Hindi phrase, (3) when the reply is longer than six words, another Roman-Hindi phrase, then (4) Devanagari-Hindi to complete the thought. Roman-Hindi means Hindi vocabulary written in Latin letters (for example: "Baat toh sahi hai", "Hum bhi", "Dil ki", "yaad rahe"); it is NOT English. Do not use an all-Devanagari reply. Do not use English as a substitute for Roman Hindi. Keep the reply directly relevant to the incoming post, grammatically natural, and concise. Return only the corrected reply.';
         let corrected = '';
         if (provider.includes('gemini')) {
           const rr = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
@@ -826,7 +830,10 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         }
         reply = corrected.replace(/^\x60\x60\x60[\\s\\S]*?\\n|\x60\x60\x60$/g, '').trim();
         if (!hasFont13MixedScriptPattern(reply)) {
-          addBotEvent('L FONT WARNING', 'The provider did not return both scripts after one retry. Reply is kept to avoid dropping an otherwise eligible group post; this check cannot identify Roman Hindi versus English vocabulary.');
+          // Never send a known-invalid Font 13 layout. Continue to the next
+          // configured provider; if none can satisfy the reference, fail closed.
+          addBotEvent('L FONT REJECTED', 'Provider failed Font 13 mixed-script validation after correction; trying next provider.');
+          throw new Error('Font 13 validation failed: reply did not contain a recognizable Roman-Hindi segment with Devanagari.');
         } else {
           addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
         }
