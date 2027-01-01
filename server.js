@@ -250,18 +250,28 @@ const CUSTOM_FONT_UPPER = {
 };
 function detectCustomFontMap(reference) {
   const confusables = { 'α':'a','ɑ':'a','а':'a','β':'b','Ь':'b','в':'b','ϲ':'c','с':'c','ԁ':'d','δ':'d','е':'e','ε':'e','ё':'e','ғ':'f','ϝ':'f','ɡ':'g','ց':'g','һ':'h','н':'h','ι':'i','і':'i','ј':'j','κ':'k','к':'k','ⅼ':'l','ℓ':'l','м':'m','μ':'m','ո':'n','п':'n','ο':'o','σ':'o','о':'o','ρ':'p','р':'p','զ':'q','я':'r','г':'r','ѕ':'s','т':'t','υ':'u','ս':'u','ν':'v','ѵ':'v','ω':'w','х':'x','χ':'x','у':'y','ү':'y','ʐ':'z','ζ':'z' };
-  const lower = {}, upper = {};
+  const lower = {}, upper = {}, priority = {};
   const glyphs = typeof Intl.Segmenter !== 'undefined'
     ? [...new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(String(reference))].map(x=>x.segment)
     : Array.from(String(reference));
   for (const glyph of glyphs) {
-    const decomposed = glyph.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
-    let letter = /^[A-Za-z]$/.test(decomposed) ? decomposed.toLowerCase() : (confusables[decomposed.toLowerCase()] || confusables[glyph.toLowerCase()]);
+    const decomposed = glyph.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'');
+    const plain = /^[A-Za-z]$/.test(glyph);
+    const letter = plain ? glyph.toLowerCase() : (/^[A-Za-z]$/.test(decomposed)
+      ? decomposed.toLowerCase()
+      : (confusables[decomposed.toLowerCase()] || confusables[glyph.toLowerCase()]));
     if (!letter || !/^[a-z]$/.test(letter)) continue;
-    if (glyph === glyph.toUpperCase() && glyph !== glyph.toLowerCase()) upper[letter] = glyph;
-    else lower[letter] = glyph;
+    const isUpper = glyph === glyph.toUpperCase() && glyph !== glyph.toLowerCase();
+    const bucket = isUpper ? upper : lower;
+    const key = (isUpper ? 'U' : 'L') + letter;
+    const score = plain ? 0 : 2;
+    // Prefer the actual decorative Unicode glyph over ordinary ASCII occurrences.
+    if ((priority[key] ?? -1) <= score) {
+      bucket[letter] = glyph;
+      priority[key] = score;
+    }
   }
-  // Fill missing cases from the available opposite-case glyph without changing scripts.
+  // Missing case mappings inherit a known reference glyph; missing letters remain unchanged.
   for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
     if (!lower[letter] && upper[letter]) lower[letter] = upper[letter];
     if (!upper[letter] && lower[letter]) upper[letter] = lower[letter];
@@ -2267,9 +2277,9 @@ app.post('/api/font-manager/custom', (req, res) => {
     }
     const mapping = detectCustomFontMap(reference);
     const mappedLetters = new Set([...Object.keys(mapping.lower), ...Object.keys(mapping.upper)]).size;
-    if (mappedLetters < 2) {
-      return res.status(400).json({ok:false,error:'कम से कम 2 पहचानने योग्य Latin/Unicode अक्षर वाला sample डालें। बेहतर परिणाम के लिए असली stylish glyphs वाला reference इस्तेमाल करें।'});
-    }
+    // Accept the user's complete reference even when it contains mostly Hindi,
+    // ordinary Roman letters, emojis or ornaments and very few stylized glyphs.
+    // Unrecognized characters are preserved unchanged during formatting.
     const customFonts = Array.isArray(settings.customFonts) ? settings.customFonts : [];
     const nextId = Math.max(13, ...customFonts.map(item => Number(item.id) || 13)) + 1;
     const font = {id:String(nextId),name:'Custom Font '+String(nextId),reference,mapping,addedAt:new Date().toISOString()};
