@@ -282,9 +282,23 @@ function applyCustomFont(text, fontId) {
       S: '🆂', T: '𝗧', U: '𝗨', V: '𝗩', W: '𝗪', X: '𝗫',
       Y: '𝗬', Z: '𝗭'
     };
+    // Font 13 reference uses a distinctive uppercase-style glyph for the
+    // FIRST letter of every Roman/Hinglish word, even when the source is
+    // lowercase (e.g. duniya -> 𝗗υɳɪуα, sari -> 🆂αɤɪ).
+    // Remaining letters use the reference's mixed lowercase glyph set.
+    let atWordStart = true;
     return splitGlyphs(value).map(glyph => {
-      if (/^[A-Z]$/.test(glyph)) return refUpper[glyph] || glyph;
-      if (/^[a-z]$/.test(glyph)) return refLower[glyph] || glyph;
+      if (/^[A-Za-z]$/.test(glyph)) {
+        const letter = glyph.toLowerCase();
+        if (atWordStart) {
+          atWordStart = false;
+          return refUpper[letter.toUpperCase()] || glyph;
+        }
+        return refLower[letter] || glyph;
+      }
+      // Any whitespace, punctuation, emoji, or Devanagari token ends the
+      // current Latin word; the next Latin letter starts a fresh word.
+      atWordStart = true;
       return glyph;
     }).join('');
   }
