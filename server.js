@@ -2266,9 +2266,9 @@ app.post('/api/font-manager/custom', (req, res) => {
       return res.status(400).json({ok:false,error:'Reference text 8 से 2000 characters का होना चाहिए।'});
     }
     const mapping = detectCustomFontMap(reference);
-    const mappedLetters = Object.keys(mapping.lower).length;
-    if (mappedLetters < 5) {
-      return res.status(400).json({ok:false,error:'इस reference से पर्याप्त Latin/Unicode letter mapping नहीं मिली। अधिक अक्षरों वाला font sample डालें।'});
+    const mappedLetters = new Set([...Object.keys(mapping.lower), ...Object.keys(mapping.upper)]).size;
+    if (mappedLetters < 2) {
+      return res.status(400).json({ok:false,error:'कम से कम 2 पहचानने योग्य Latin/Unicode अक्षर वाला sample डालें। बेहतर परिणाम के लिए असली stylish glyphs वाला reference इस्तेमाल करें।'});
     }
     const customFonts = Array.isArray(settings.customFonts) ? settings.customFonts : [];
     const nextId = Math.max(13, ...customFonts.map(item => Number(item.id) || 13)) + 1;
