@@ -409,32 +409,17 @@ function applyAutoReplyStyle(text) {
 }
 
 function hasFont13MixedScriptPattern(value) {
-  // Font 13 reference alternates one Roman-Hindi word and one Devanagari-Hindi
-  // word throughout the body. Validate that sequence, not mere script presence.
-  const normalized = String(value ?? '').normalize('NFKC').toLowerCase();
-  const romanHindiWords = new Set([
-    'a','aap','ab','acha','achha','apna','apne','apni','aur','baat','baatein',
-    'bahar','bahut','bhar','bhi','chalo','din','dil','duniya','hai','hain','ho',
-    'hum','humein','kaha','kaisa','kaise','kaisi','ki','kya','mein','me','mera',
-    'meri','mere','mast','mat','mil','mile','nahi','nahin','naya','naye','par',
-    'pyar','raha','rahe','rahi','raat','sach','safar','sahi','se','tera','teri',
-    'tere','thakan','toh','tum','yaad','ye','yeh','zindagi','waqt','khushi',
-    'khud','sab','bas','kabhi','koi','nikalti','nikalta','nikalte','bolne',
-    'mauka','dijiye','unhe','unhen','unki','unka','kar','karo','kare','kya',
-    'soch','samajh','dost','dosti','ap','aaj','kal','pal','har','baar','kuch',
-    'achha','accha','muskurana','muskuraye','rahega','rahegi','badhiya','sukoon'
-  ]);
-  const tokens = normalized.match(/[a-z]+|[\u0900-\u097f]+/gu) || [];
+  // Validate the visible script sequence only. A fixed dictionary caused false
+  // rejections for valid Roman-Hindi words that were not in the whitelist.
+  // Whether a Latin word is Hindi or English remains a semantic model task.
+  const normalized = String(value ?? '').normalize('NFKC');
+  const tokens = normalized.match(/[A-Za-z]+|[\u0900-\u097f]+/gu) || [];
   if (tokens.length < 4) return false;
-  const scriptSlots = tokens.map(token => {
-    if (/^[\u0900-\u097f]+$/u.test(token)) return 'D';
-    if (romanHindiWords.has(token)) return 'R';
-    // Unknown Latin tokens are not allowed to masquerade as Roman Hindi.
-    return 'X';
-  });
-  if (scriptSlots[0] !== 'R') return false;
-  for (let i = 0; i < scriptSlots.length; i++) {
-    if (scriptSlots[i] === 'X' || scriptSlots[i] !== (i % 2 === 0 ? 'R' : 'D')) return false;
+  for (let i = 0; i < tokens.length; i++) {
+    const expectedRoman = i % 2 === 0;
+    const isRoman = /^[A-Za-z]+$/u.test(tokens[i]);
+    const isDevanagari = /^[\u0900-\u097f]+$/u.test(tokens[i]);
+    if (expectedRoman ? !isRoman : !isDevanagari) return false;
   }
   return true;
 }
@@ -843,8 +828,8 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
         if (!hasFont13MixedScriptPattern(reply)) {
           // Never send a known-invalid Font 13 layout. Continue to the next
           // configured provider; if none can satisfy the reference, fail closed.
-          addBotEvent('L FONT REJECTED', 'Provider failed Font 13 mixed-script validation after correction; trying next provider.');
-          throw new Error('Font 13 validation failed: reply did not contain a recognizable Roman-Hindi segment with Devanagari.');
+          addBotEvent('L FONT REJECTED', 'Provider failed the strict Roman-Hindi/Devanagari word sequence after one correction. Skipping this reply instead of cycling through every API key.');
+          throw new Error('Font 13 validation failed: expected strict Roman-Hindi/Devanagari word-by-word alternation.');
         } else {
           addBotEvent('L FONT VALIDATED', 'Font 13 mixed-script pattern passed validation.');
         }
@@ -858,6 +843,9 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       const reason = String(error.message || 'API error');
       failures.push(key.label + ': ' + reason);
       addBotEvent('API FAIL', key.label + ' failed; trying next API. ' + reason);
+      // Formatting failures are model-output failures, not bad credentials.
+      // Cycling through every Gemini key repeats the same expensive correction.
+      if (/^Font 13 validation failed:/i.test(reason)) throw error;
     }
   }
   throw new Error('All configured AI APIs failed: ' + failures.join(' | '));
