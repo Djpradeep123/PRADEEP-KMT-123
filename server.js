@@ -1096,6 +1096,51 @@ function scoreAutoReplyBurstCandidate(message) {
   if (/(शायरी|जोक|चुटकुला|हँसी|हंसी|सुविचार|विचार|कविता|shayari|joke|funny|quote|caption)/iu.test(text)) score += 3;
   return score;
 }
+const autoReplyWorkQueue = [];
+let autoReplyWorkerRunning = false;
+const AUTO_REPLY_QUEUE_LIMIT = 40;
+const AUTO_REPLY_MAX_AGE_MS = 120000;
+async function drainAutoReplyWorkQueue() {
+  if (autoReplyWorkerRunning) return;
+  autoReplyWorkerRunning = true;
+  try {
+    while (autoReplyWorkQueue.length) {
+      const item = autoReplyWorkQueue.shift();
+      if (Date.now() - item.queuedAt > AUTO_REPLY_MAX_AGE_MS) {
+        addBotEvent('REPLY EXPIRED', 'An old queued message was skipped because a late reply would no longer be useful.');
+        continue;
+      }
+      if (!settings.modes?.autoReply) {
+        autoReplyWorkQueue.length = 0;
+        break;
+      }
+      try {
+        await handleAutoReplyMessage(item.sock, item.message);
+      } catch (error) {
+        console.error('[Auto Reply] Queue worker failed:', error.message);
+      }
+    }
+  } finally {
+    autoReplyWorkerRunning = false;
+    if (autoReplyWorkQueue.length && settings.modes?.autoReply) {
+      setImmediate(() => { void drainAutoReplyWorkQueue(); });
+    }
+  }
+}
+function enqueueAutoReplyWork(sock, message) {
+  if (!settings.modes?.autoReply) return;
+  if (autoReplyWorkQueue.length >= AUTO_REPLY_QUEUE_LIMIT) {
+    // Keep the oldest work in order; reject newest overflow rather than creating
+    // an unbounded backlog that would produce irrelevant replies much later.
+    addBotEvent('REPLY QUEUE FULL', 'Auto Reply queue is at capacity; newest message was not queued.');
+    return;
+  }
+  autoReplyWorkQueue.push({sock, message, queuedAt:Date.now()});
+  if (autoReplyWorkQueue.length === 1) {
+    addBotEvent('REPLY QUEUE', 'Auto Reply processing started.');
+  }
+  void drainAutoReplyWorkQueue();
+}
 function queueAutoReplyMessage(sock, message) {
   const key = message?.key || {};
   if (!settings.modes?.autoReply) return;
@@ -1138,12 +1183,9 @@ function queueAutoReplyMessage(sock, message) {
     if (burst.messages.length > uniquePosts.length) {
       addBotEvent('SPAM BURST FILTER', 'Repeated identical posts from one sender were reduced to one reply; distinct posts were preserved.');
     }
-    // Preserve arrival order for distinct posts; the independent send queue paces them.
-    for (const item of uniquePosts) {
-      void handleAutoReplyMessage(burst.sock, item.message).catch(error => {
-        console.error('[Auto Reply] Burst handler failed:', error.message);
-      });
-    }
+    // Preserve arrival order and process through one bounded worker so Gemini
+    // calls do not pile up concurrently and create a stale reply backlog.
+    for (const item of uniquePosts) enqueueAutoReplyWork(burst.sock, item.message);
   }, AUTO_REPLY_BURST_QUIET_MS);
   autoReplyBursts.set(burstKey, burst);
 }
