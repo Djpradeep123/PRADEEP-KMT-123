@@ -125,6 +125,7 @@ const defaults = {
   watermark: '',
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
+  customFonts: [],
   apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
   updatedAt: null
 };
@@ -157,7 +158,7 @@ function writeSettings(next) {
 let settings = readSettings();
 settings.fontManager = {
   enabled: settings.fontManager?.enabled === true,
-  fontId: /^(?:[1-9]|1[0-3])$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
+  fontId: /^(?:[1-9]|1[0-3]|[1-9][0-9]+)$/.test(String(settings.fontManager?.fontId ?? '')) ? String(settings.fontManager.fontId) : '7',
   formats: Array.isArray(settings.fontManager?.formats)
     ? [...new Set(settings.fontManager.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
     : [],
@@ -247,6 +248,45 @@ const CUSTOM_FONT_UPPER = {
   12: '🅰🅱🅲🅳🅴🅵🅶🅷🅸🅹🅺🅻🅼🅽🅾🅿🆀🆁🆂🆃🆄🆅🆆🆇🆈🆉',
   13: '𝗔𝗕𝗖𝗗𝗘𝗙𝗚𝗛𝗜𝗝𝗞𝗟𝗠𝗡𝗢𝗣𝗤𝗥𝗦𝗧𝗨𝗩𝗪𝗫𝗬𝗭'
 };
+function detectCustomFontMap(reference) {
+  const confusables = { 'α':'a','ɑ':'a','а':'a','β':'b','Ь':'b','в':'b','ϲ':'c','с':'c','ԁ':'d','δ':'d','е':'e','ε':'e','ё':'e','ғ':'f','ϝ':'f','ɡ':'g','ց':'g','һ':'h','н':'h','ι':'i','і':'i','ј':'j','κ':'k','к':'k','ⅼ':'l','ℓ':'l','м':'m','μ':'m','ո':'n','п':'n','ο':'o','σ':'o','о':'o','ρ':'p','р':'p','զ':'q','я':'r','г':'r','ѕ':'s','т':'t','υ':'u','ս':'u','ν':'v','ѵ':'v','ω':'w','х':'x','χ':'x','у':'y','ү':'y','ʐ':'z','ζ':'z' };
+  const lower = {}, upper = {};
+  const glyphs = typeof Intl.Segmenter !== 'undefined'
+    ? [...new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(String(reference))].map(x=>x.segment)
+    : Array.from(String(reference));
+  for (const glyph of glyphs) {
+    const decomposed = glyph.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'');
+    let letter = /^[A-Za-z]$/.test(decomposed) ? decomposed.toLowerCase() : confusables[glyph.toLowerCase()];
+    if (!letter || !/^[a-z]$/.test(letter)) continue;
+    if (glyph === glyph.toUpperCase() && glyph !== glyph.toLowerCase()) upper[letter] = glyph;
+    else lower[letter] = glyph;
+  }
+  // Fill missing cases from the available opposite-case glyph without changing scripts.
+  for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
+    if (!lower[letter] && upper[letter]) lower[letter] = upper[letter];
+    if (!upper[letter] && lower[letter]) upper[letter] = lower[letter];
+  }
+  return { lower, upper };
+}
+function applyCustomReferenceFont(value, font) {
+  const lower = font?.mapping?.lower || {};
+  const upper = font?.mapping?.upper || {};
+  let wordStart = true;
+  const glyphs = typeof Intl.Segmenter !== 'undefined'
+    ? [...new Intl.Segmenter(undefined, {granularity:'grapheme'}).segment(String(value ?? ''))].map(x=>x.segment)
+    : Array.from(String(value ?? ''));
+  return glyphs.map(glyph => {
+    if (/^[A-Za-z]$/.test(glyph)) {
+      const key = glyph.toLowerCase();
+      const mapped = (glyph === glyph.toUpperCase() ? upper[key] : lower[key]) || lower[key] || upper[key];
+      wordStart = false;
+      return mapped || glyph;
+    }
+    if (/^[0-9]$/.test(glyph)) return glyph;
+    wordStart = true;
+    return glyph;
+  }).join('');
+}
 function applyCustomFont(text, fontId) {
   const id = String(fontId ?? '');
   const value = String(text ?? '');
@@ -415,6 +455,15 @@ function applyAutoReplyStyle(text) {
         return '🥀_🦋"••⊰ ' + body + ' ♥️●─┼✪';
       }
       return fontStyled;
+    }
+    const customFont = (Array.isArray(settings.customFonts) ? settings.customFonts : []).find(item => String(item.id) === fontId);
+    if (customFont) {
+      let styled = value;
+      for (const format of (Array.isArray(manager.formats) ? manager.formats : [])) {
+        const code = String(format || '').toUpperCase();
+        if (FORMAT_LABELS[code]) styled = applySelfChatFormat(styled, code);
+      }
+      return applyCustomReferenceFont(styled, customFont);
     }
   }
 
@@ -2210,11 +2259,40 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/modes/state',(_req,res)=>res.json({modes:settings.modes||{},reasons:settings.modeStopReasons||{}}));
 
 
+app.post('/api/font-manager/custom', (req, res) => {
+  try {
+    const reference = String(req.body?.reference || '').normalize('NFC').trim();
+    if (reference.length < 8 || reference.length > 2000) {
+      return res.status(400).json({ok:false,error:'Reference text 8 से 2000 characters का होना चाहिए।'});
+    }
+    const mapping = detectCustomFontMap(reference);
+    const mappedLetters = Object.keys(mapping.lower).length;
+    if (mappedLetters < 5) {
+      return res.status(400).json({ok:false,error:'इस reference से पर्याप्त Latin/Unicode letter mapping नहीं मिली। अधिक अक्षरों वाला font sample डालें।'});
+    }
+    const customFonts = Array.isArray(settings.customFonts) ? settings.customFonts : [];
+    const nextId = Math.max(13, ...customFonts.map(item => Number(item.id) || 13)) + 1;
+    const font = {id:String(nextId),name:'Custom Font '+String(nextId),reference,mapping,addedAt:new Date().toISOString()};
+    settings.customFonts = [...customFonts, font].slice(-100);
+    settings.fontManager = {...(settings.fontManager||{}),fontId:String(nextId)};
+    settings.updatedAt = new Date().toISOString();
+    writeSettings(settings);
+    const persisted = JSON.parse(fs.readFileSync(SETTINGS_FILE,'utf8'));
+    const saved = (persisted.customFonts||[]).find(item=>String(item.id)===String(nextId));
+    if (!saved || saved.reference !== reference) throw new Error('Custom font save verification failed.');
+    res.set('Cache-Control','no-store, no-cache, must-revalidate');
+    res.json({ok:true,font:{id:saved.id,name:saved.name,reference:saved.reference,mappedLetters:Object.keys(saved.mapping?.lower||{}).length},customFonts:(persisted.customFonts||[]).map(item=>({id:item.id,name:item.name,reference:item.reference}))});
+  } catch(error) {
+    console.error('[Font Manager] Custom font save failed:',error.message);
+    res.status(400).json({ok:false,error:error.message||'Custom font could not be saved.'});
+  }
+});
+
 app.put('/api/font-manager', (req, res) => {
   try {
     const fontId = String(req.body?.fontId ?? '1');
-    if (!/^(?:[1-9]|1[0-3])$/.test(fontId)) {
-      return res.status(400).json({ ok: false, error: 'Choose one of the thirteen built-in fonts.' });
+    if (!/^(?:[1-9]|1[0-3]|[1-9][0-9]+)$/.test(fontId) || (/^(?:1[4-9]|[2-9][0-9]+)$/.test(fontId) && !(settings.customFonts||[]).some(item=>String(item.id)===fontId))) {
+      return res.status(400).json({ ok: false, error: 'Choose an existing built-in or saved custom font.' });
     }
     const formats = Array.isArray(req.body?.formats)
       ? [...new Set(req.body.formats.map(value => String(value).toUpperCase()).filter(value => ['B','I','M','F','Q','H','N'].includes(value)))]
