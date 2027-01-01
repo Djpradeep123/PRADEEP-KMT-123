@@ -303,3 +303,5 @@ body.modal-open{overflow:hidden}
 }
 .self-chat-format-modal .font-format-box{display:grid;gap:12px}
 .self-chat-format-modal .font-format-box select{width:100%;min-height:44px}
+
+.custom-font-box{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:rgba(57,214,160,.035)}.custom-font-box textarea{display:block;width:100%;min-height:82px;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0d151e;color:var(--text);font:inherit;resize:vertical}.custom-font-list{display:grid;gap:8px;margin-top:10px}.custom-font-option{display:flex;align-items:flex-start;gap:9px}.custom-font-option .font-sample{overflow-wrap:anywhere;white-space:normal}
