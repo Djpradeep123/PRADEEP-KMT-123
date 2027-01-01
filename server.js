@@ -409,7 +409,26 @@ function applyAutoReplyStyle(text) {
 }
 
 function transliterateHindiWordToRoman(word) {
-  const chars = [...String(word || '')];
+  const source = String(word || '').normalize('NFC');
+  const commonRoman = {
+    'बात':'baat','सही':'sahi','समझ':'samajh','समझो':'samjho','नहीं':'nahi',
+    'नही':'nahi','है':'hai','हैं':'hain','था':'tha','थी':'thi','थे':'the',
+    'और':'aur','तो':'to','भी':'bhi','बहुत':'bahut','अच्छा':'achha','अच्छी':'achhi',
+    'अच्छे':'achhe','बढ़िया':'badhiya','खुशी':'khushi','दिल':'dil','प्यार':'pyaar',
+    'यार':'yaar','दोस्त':'dost','दोस्ती':'dosti','मस्त':'mast','सच':'sach',
+    'आज':'aaj','कल':'kal','रात':'raat','दिन':'din','सुबह':'subah','शाम':'shaam',
+    'आया':'aaya','आई':'aayi','आए':'aaye','गया':'gaya','गई':'gayi','गए':'gaye',
+    'कर':'kar','करो':'karo','करना':'karna','किया':'kiya','क्यों':'kyun',
+    'कैसे':'kaise','क्या':'kya','कहाँ':'kahan','कब':'kab','हम':'hum',
+    'तुम':'tum','आप':'aap','मेरा':'mera','मेरी':'meri','मेरे':'mere',
+    'तेरा':'tera','तेरी':'teri','अपने':'apne','अपना':'apna','अपनी':'apni',
+    'दुनिया':'duniya','ज़िंदगी':'zindagi','जिंदगी':'zindagi','सफ़र':'safar',
+    'सफर':'safar','याद':'yaad','भाई':'bhai','बिल्कुल':'bilkul','वाह':'wah',
+    'मौका':'mauka','बोलने':'bolne','मुस्कान':'muskaan','थकावट':'thakan',
+    'बाहर':'bahar','निकलती':'nikalti','निकलता':'nikalta','निकलते':'nikalte'
+  };
+  if (commonRoman[source]) return commonRoman[source];
+  const chars = [...source];
   const consonants = {
     'क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'ṅ','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'ñ',
     'ट':'ṭ','ठ':'ṭh','ड':'ḍ','ढ':'ḍh','ण':'ṇ','त':'t','थ':'th','द':'d','ध':'dh','न':'n',
@@ -438,7 +457,9 @@ function transliterateHindiWordToRoman(word) {
     if (ch === '़' || ch === '्') continue;
     out += ch;
   }
-  return out;
+  // Hindi orthography commonly suppresses the inherent final schwa in Roman
+  // spelling (samajha -> samajh, baata -> baat). Remove only the final vowel.
+  return out.replace(/a$/u, '');
 }
 function applyFont13AlternatingScript(value) {
   let wordIndex = 0;
@@ -801,6 +822,10 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
       prompt += ` L FONT REFERENCE ANALYSIS (MANDATORY FOR EVERY L FONT): Selected Font ${selectedFont}. ORIGINAL REFERENCE: ${reference}. Before writing, analyze this exact sample word by word. For each meaningful word, identify BOTH (a) its actual language and (b) its writing script. These are different things: Hindi written with Latin/Roman letters is still HINDI (Roman Hindi/Hinglish), NOT English. English vocabulary written in Latin letters is English. Hindi written in Devanagari is Hindi. Never classify a word as English merely because it uses Latin letters. Build the reply using the same language/script mixture and the same overall sequence and approximate proportion of segments seen in this selected reference. If the sample alternates Roman-Hindi and Devanagari-Hindi, preserve that alternation naturally in the reply; if it has English words between Hindi segments, preserve those English segments; if it is English-only, reply in English; if it is Hindi-only in Devanagari, reply in Devanagari. Do not convert Roman Hindi to Devanagari, do not convert Devanagari Hindi to Roman letters, and do not translate Hindi into English. HINDI ORTHOGRAPHY QUALITY GATE (MANDATORY): Every Hindi word written in Devanagari must have correct standard spelling, vowel matras (ा ि ी ु ू े ै ो ौ), anusvara/chandrabindu where required, nukta where required, and conjunct letters/half-letters. Do not omit, duplicate, shift, or substitute a matra. Do not invent hybrid spellings or mix Roman characters into Devanagari words. Prefer common, well-established Hindi words when uncertain. Before returning the reply, silently proofread every Devanagari word character by character for spelling, matras, and grammatical agreement; rewrite any doubtful word with a simpler correctly spelled alternative. Never sacrifice Hindi correctness to satisfy decorative formatting. Keep the meaning and spelling of every generated word correct. Apply this rule independently to EACH selected font using its own reference; never reuse another font's pattern. For Font 13, write the reply as simple, natural, grammatically correct Hindi using Devanagari script ONLY. Do not use Roman letters, English words, decorative Unicode, or emoji in the body. The server converts alternate Hindi words into Roman-Hindi transliteration. Keep the sentence short and relevant. For decorative/ambiguous samples (such as symbol-heavy references), infer only words that can actually be identified; do not invent a language classification from glyph appearance alone, and use the identifiable script/language pattern plus the incoming post as a guide. OUTPUT / RENDERING: First generate clean, correctly spelled text in the required language/script pattern. Then the server applies the selected font exactly once. Do not manually replace letters with decorative glyphs, add the reference's symbols, or copy its wording. Preserve Devanagari and emoji unchanged. Match the selected font's own visual style through its existing renderer, without changing the words or their language. Font 13's signature opening and closing frame are added by the server; never type them in the AI reply. Ignore the Dashboard language setting while L Font is enabled.`;
     }
   }
+  // One final semantic quality gate resolves conflicting style instructions above.
+  // Content meaning and natural wording take priority over humour, emoji density,
+  // and decorative pattern; only the renderer may apply visual styling.
+  prompt += ' FINAL REPLY QUALITY GATE (HIGHEST PRIORITY): First understand the incoming message in context, then write a reply that genuinely fits its meaning. The reply must be coherent, grammatically correct, idiomatic and natural in the selected language—not a word-by-word translation, random word mixture, forced joke, generic praise, or disconnected phrase. Every word must make sense with the words around it. Use correct standard Hindi spelling and matras; use correctly spelled, naturally used English only when the selected language/reference genuinely calls for English. Roman Hindi must use common readable spellings, not mechanical letter-by-letter transliteration. For a tiny acknowledgement such as "Ohh", reply briefly and naturally or skip if no useful reply is needed; do not invent a long sentence or unrelated joke. Do not force humour, poetic language, emojis, or length. Never sacrifice meaning, grammar, or relevance for formatting. Silently reread the complete reply as one sentence before returning it; rewrite it if any word sounds unnatural or does not connect logically. Output only the reply body or [SKIP]. ';
   if (lFontEnabled) {
     prompt += ' FINAL L FONT OVERRIDE — THIS RULE OVERRIDES ALL EARLIER LANGUAGE, SCRIPT, STYLE, AND FORMAT INSTRUCTIONS: Ignore Dashboard AI Language and do not use any separately selected language. Read the selected Font Manager reference itself and infer its language, scripts, word-language mix, script order, spacing, punctuation, symbols, emoji placement, line structure, and visual rhythm. Generate a NEW reply relevant to the incoming post, using the same language and script pattern shown by that selected reference. FOR FONT 13, write the reply as simple, natural, grammatically correct Hindi using Devanagari script ONLY. Do not use Roman letters, English words, decorative Unicode, or emoji in the body. The server will convert alternate Hindi words into Roman-Hindi transliteration to create the exact Roman-Hindi / Devanagari word-by-word reference pattern. Keep the sentence short and relevant. Do not translate, transliterate, normalize, or convert the reference pattern into generic Hindi, English, or Hinglish. Romanized Hindi is Hindi, not English. Keep Devanagari Hindi in Devanagari and genuine English in English wherever the reference indicates. Match only identifiable features; never invent unreadable words or corrupt spelling. Each font is independent: use only the currently selected font reference, never another font sample. Do not copy reference wording. The server renderer applies the selected decorative font once; do not manually type decorative glyphs or the Font 13 frame. Preserve the selected font reference pattern over generic reply-style preferences, while keeping the reply relevant, safe, natural, and grammatically correct. Output only the reply body. ';
   }
