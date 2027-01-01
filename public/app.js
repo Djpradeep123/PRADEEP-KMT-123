@@ -182,6 +182,7 @@ $('#add-custom-font')?.addEventListener('click', async () => {
     await loadCustomFontOptions();
     const radio=document.querySelector('input[name="font-id"][value="'+String(result.font.id)+'"]');
     if(radio) radio.checked=true;
+    $('#font-manager-enabled').checked = true;
     input.value='';
     note.textContent='Saved · '+result.font.name+' · '+result.font.mappedLetters+' letters detected. Save Font Settings dabakar apply karein.';
     showToast(result.font.name+' added successfully.','success');
