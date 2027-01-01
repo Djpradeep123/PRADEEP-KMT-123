@@ -1844,13 +1844,13 @@ async function runAiPostingCycle(){
    contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],
    generationConfig:{temperature:0.8}
   },'AI photo caption');
-  let raw=String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');if(!raw)throw new Error('Gemini returned an empty caption.');
+  let raw=applyAiRomanWordCase(String(data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||''));if(!raw)throw new Error('Gemini returned an empty caption.');
   const hasDevanagari=/[\u0900-\u097F]/.test(raw);
   const wrongScript=aiLanguage==='Hindi'?!hasDevanagari:aiLanguage==='English'&&hasDevanagari;
   if(wrongScript){
    const correction=languageRule+'\nSTRICT CORRECTION: Your previous caption used the wrong language/script. Rewrite the same caption now in the required language and script only. Return only the corrected caption.';
    const retry=await generateGeminiWithFailover({contents:[{parts:[{text:correction},{inline_data:{mime_type:mime,data:buffer.toString('base64')}}]}],generationConfig:{temperature:0.4}},'AI caption language correction');
-   raw=String(retry.data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||'');
+   raw=applyAiRomanWordCase(String(retry.data.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim()||''));
   }
   if(!raw||(aiLanguage==='Hindi'?!/[\u0900-\u097F]/.test(raw):aiLanguage==='English'&&/[\u0900-\u097F]/.test(raw)))throw new Error('Gemini did not follow the selected AI content language; caption skipped to prevent wrong-script posting.');
   job={id:crypto.randomUUID(),photoHash:photo.hash,caption:applyAiEmojiCadence(raw),sentGroups:[]};aiQueue.push(job);recentAiCaptions.push(raw);if(recentAiCaptions.length>20)recentAiCaptions.shift();writeJsonArray(AI_QUEUE_FILE,aiQueue);
@@ -1876,6 +1876,13 @@ let fbaRecent = readJsonArray(FBA_RECENT_FILE);
 // even when Baileys omits quotedMessage.key.fromMe / participant metadata.
 const FBA_SENT_MESSAGE_IDS_FILE = path.join(DATA_DIR, 'fba-sent-message-ids.json');
 let fbaSentMessageIds = readJsonArray(FBA_SENT_MESSAGE_IDS_FILE);
+function applyAiRomanWordCase(value) {
+  return String(value ?? '').replace(/[A-Za-z]+/g, word => {
+    if (word === word.toUpperCase()) return word;
+    const lower = word.toLowerCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  });
+}
 function normalizeFbaText(value) {
   return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ' ').trim();
 }
@@ -1947,7 +1954,7 @@ async function generateFbaContent() {
       : ' STRICT LENGTH: keep the complete post to a maximum of 3–4 short WhatsApp lines (about 25–45 words total); never write a long story or oversized paragraph. ';
       const prompt = 'Create exactly ONE original, high-quality WhatsApp group post. It MUST be a '+contentType+'. ' + languageRule + referenceRule + lengthRule + layoutValidationMessage + 'QUALITY BAR: Make every post feel like a sharp human wrote it for this exact group. Avoid filler, motivational clichés, greeting-card lines, obvious rhymes, empty statements and forced Hinglish. Never use stock phrases such as “नया साल नई उम्मीद”, “नया पन्ना”, “नई शुरुआत”, “सफ़र पुराना अब थम जाएगा”, “उम्मीद लाएगा” or close paraphrases unless the user explicitly asks for that phrase. In Hinglish, use English only where a real speaker naturally would; keep Hindi grammar fluent and do not randomly insert English nouns. ' + 'For a joke, create a fresh, genuinely funny and understandable observation, situation, wordplay, irony, or unexpected turn. VARY THE WRITING FORM EVERY TIME: avoid fixed paired-clause constructions, repeated dialogue setups, and predictable setup-command-punchline sequences. Do not reuse a recognizable grammatical skeleton from earlier posts. Choose a different natural construction and joke mechanism each time. For shayari, write a fresh, meaningful, emotionally clear poetic thought with original imagery; do not force the same emotional theme or rhyme each time. The post must sound like a real person wrote it for friends, not a content generator. STRICT EMOJI DENSITY: include relevant, distinct emojis on only about 20–25% of meaningful word groups (roughly one emoji after every 4–5 meaningful words). Every emoji must match the exact nearby words and the content type; use comedy emojis for jokes, poetic/emotional imagery for shayari, and topic-specific emojis for other words. Never repeat the same emoji in one post, never use unrelated decorative/object emojis, and do not add emojis merely to meet a quota. No abusive, hateful, sexual, dangerous, humiliating, or targeted personal content. Avoid generic templates. Every new post must be DISTINCT in subject, thought, situation, emotional angle, sentence construction, rhythm, and (for jokes) humour mechanism from EVERY item below. Merely swapping a person, job, object, place, weather, or a few words is STILL A DUPLICATE and is forbidden. Do not repeat a recognizable sentence skeleton even when the nouns change. Avoid back-to-back use of the same opening word, same two-line logic, same comparison, same dialogue pattern, or same punchline placement. For jokes, rotate naturally among observation, dialogue, irony, wordplay, misunderstanding, and unexpected everyday twists; never force any one form. For shayari, vary imagery, perspective, emotion, rhythm, and closing thought. The reference controls only visual layout, never content or meaning. RECENT CONTENT AND REJECTED SAMPLES ARE NOT INCLUDED IN THIS PROMPT, because examples can unintentionally influence wording or sentence shape. The server independently checks exact and near-duplicates after generation. Create a completely fresh post without referencing prior examples. ' + (lastRejectedReason ? '\nPrevious attempt was rejected for this validation reason: ' + lastRejectedReason + '. Correct the issue without copying or paraphrasing the rejected attempt.' : '') + '\nReturn only the post text, without labels, quotation marks, or mentioning AI.';
     const { data } = await generateGeminiWithFailover({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:Math.min(1.2,0.95 + (attempt-1)*0.08),maxOutputTokens:280}}, 'FBA Shayari / joke generation');
-    const raw = String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim();
+    const raw = applyAiRomanWordCase(String(data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '').replace(/^["“]|["”]$/g,'').trim()));
     let formattedRaw = raw.replace(/\r/g, '').trim();
     if (referenceText && formattedRaw) {
       const outputLines = formattedRaw.split('\n');
