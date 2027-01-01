@@ -256,7 +256,7 @@ function detectCustomFontMap(reference) {
     : Array.from(String(reference));
   for (const glyph of glyphs) {
     const decomposed = glyph.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
-    let letter = /^[A-Za-z]$/.test(decomposed) ? decomposed.toLowerCase() : confusables[glyph.toLowerCase()];
+    let letter = /^[A-Za-z]$/.test(decomposed) ? decomposed.toLowerCase() : (confusables[decomposed.toLowerCase()] || confusables[glyph.toLowerCase()]);
     if (!letter || !/^[a-z]$/.test(letter)) continue;
     if (glyph === glyph.toUpperCase() && glyph !== glyph.toLowerCase()) upper[letter] = glyph;
     else lower[letter] = glyph;
