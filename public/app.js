@@ -133,16 +133,62 @@ $('#open-font-manager')?.addEventListener('click', async () => {
     const data = await response.json();
     const fm = data.fontManager || {};
     $('#font-manager-enabled').checked = fm.enabled === true;
-    const fontId = /^(?:[1-9]|1[0-3])$/.test(String(fm.fontId || '')) ? String(fm.fontId) : '7';
+    const fontId = String(fm.fontId || '7');
     const selected = document.querySelector('input[name="font-id"][value="' + fontId + '"]');
     if (selected) selected.checked = true;
     $$('.font-format-choice').forEach(input => {
       input.checked = Array.isArray(fm.formats) && fm.formats.includes(input.value);
     });
+    await loadCustomFontOptions();
     note.textContent = 'Saved font settings loaded.';
   } catch (error) {
     note.textContent = 'Saved settings load nahi ho paayi: ' + error.message;
   }
+});
+async function loadCustomFontOptions() {
+  const list = $('#custom-font-list');
+  if (!list) return;
+  try {
+    const response = await fetch('/api/settings', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP '+response.status);
+    const data = await response.json();
+    const fonts = Array.isArray(data.customFonts) ? data.customFonts : [];
+    list.replaceChildren();
+    fonts.forEach(font => {
+      const label = document.createElement('label');
+      label.className = 'font-option custom-font-option';
+      const radio = document.createElement('input');
+      radio.type = 'radio'; radio.name = 'font-id'; radio.value = String(font.id);
+      radio.checked = String(data.fontManager?.fontId) === String(font.id);
+      const title = document.createElement('span'); title.className='font-option-title'; title.textContent=font.name || ('Font '+font.id);
+      const sample = document.createElement('span'); sample.className='font-sample'; sample.textContent=font.reference || '';
+      label.append(radio,title,sample); list.append(label);
+    });
+  } catch(error) {
+    list.textContent = 'Custom fonts load nahi ho paaye: '+error.message;
+  }
+}
+$('#add-custom-font')?.addEventListener('click', async () => {
+  const input = $('#custom-font-reference');
+  const note = $('#font-manager-note');
+  const button = $('#add-custom-font');
+  const reference = String(input?.value || '').trim();
+  if (reference.length < 8) { note.textContent='Kam se kam 8 characters ka reference paste karein.'; return; }
+  button.disabled=true; note.textContent='Font style detect aur save ho raha hai…';
+  try {
+    const response=await fetch('/api/font-manager/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reference})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok) throw new Error(result.error||'Custom font save nahi hua.');
+    await loadCustomFontOptions();
+    const radio=document.querySelector('input[name="font-id"][value="'+String(result.font.id)+'"]');
+    if(radio) radio.checked=true;
+    input.value='';
+    note.textContent='Saved · '+result.font.name+' · '+result.font.mappedLetters+' letters detected. Save Font Settings dabakar apply karein.';
+    showToast(result.font.name+' added successfully.','success');
+  } catch(error) {
+    note.textContent=error.message;
+    showToast('Custom font add nahi hua: '+error.message,'error');
+  } finally { button.disabled=false; }
 });
 $('#close-font-manager')?.addEventListener('click', closeFontManager);
 $('#font-manager-modal')?.addEventListener('click', event => {
@@ -155,7 +201,7 @@ $('#save-font-manager')?.addEventListener('click', async () => {
   const selected = document.querySelector('input[name="font-id"]:checked');
   const note = $('#font-manager-note');
   if (!selected) {
-    note.textContent = 'Pehle ek built-in font select karein.';
+    note.textContent = 'Pehle ek font select karein.';
     return;
   }
   const button = $('#save-font-manager');
