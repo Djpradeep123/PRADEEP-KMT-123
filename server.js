@@ -132,12 +132,16 @@ const defaults = {
 
 function readSettings() {
   try {
-    return { ...defaults, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const merged = { ...defaults, ...saved };
+    merged.apiKeys = (Array.isArray(merged.apiKeys) ? merged.apiKeys : [])
+      .filter(item => !String(item?.provider || '').toLowerCase().includes('groq'));
+    merged.aiProvider = 'gemini';
+    return merged;
   } catch {
     return structuredClone(defaults);
   }
 }
-
 function writeSettings(next) {
   fs.mkdirSync(DATA_DIR, {recursive:true});
   // Keep the newest saved gap if another server process has an older in-memory settings snapshot.
@@ -853,9 +857,8 @@ function applyAiEmojiCadence(value) {
   return addMeaningMatchedEmojiCadence(value, '', POSTING_EMOJI_RULES, usedPostingEmojis);
 }
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false, finalContentRetry = false, quotedPostText = '') {
-  const selectedProvider=selectedAIProvider();
-  const keys=(settings.apiKeys||[]).filter(item=>item.secret&&item.status==='active'&&String(item.provider).toLowerCase().includes(selectedProvider));
-  if (!keys.length) throw new Error('No ACTIVE '+selectedProvider.toUpperCase()+' API key is configured. Add and verify one in API Manager.');
+  const keys=(settings.apiKeys||[]).filter(item=>item.secret&&item.status==='active'&&String(item.provider).toLowerCase().includes('gemini'));
+  if (!keys.length) throw new Error('No ACTIVE Gemini API key is configured. Add and verify one in API Manager.');
   // L Font OFF uses the bot's default Hindi reply language.
   // L Font ON uses the language selected inside Font Manager.
   const lFontEnabled = settings.fontManager?.enabled === true;
@@ -930,8 +933,6 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
           throw error;
         }
         reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
-      } else if (provider.includes('groq')) {
-        reply=await groqChatCompletion(key,prompt,media,{temperature:lFontEnabled?0:0.7,maxTokens:220});
       } else if (provider.includes('openai')) {
         const content = [{ type: 'text', text: prompt }];
         if (media?.data && media?.mimeType && /^image\/(jpeg|png|webp|gif)$/.test(media.mimeType)) {
@@ -1782,7 +1783,7 @@ async function runContentPostingCycle() {
 
 
 app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
-app.put('/api/ai/settings',(req,res)=>{if(req.body?.type!==undefined)settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body.type)?req.body.type:'Auto choose';if(req.body?.language!==undefined)settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body.language)?req.body.language:'Hindi';if(req.body?.provider!==undefined){const p=String(req.body.provider).toLowerCase();if(!['gemini','groq'].includes(p))return res.status(400).json({ok:false,error:'Choose Gemini or Groq.'});if(!settings.apiKeys.some(k=>k.secret&&k.status==='active'&&String(k.provider||'').toLowerCase().includes(p)))return res.status(409).json({ok:false,error:'Add and verify an ACTIVE '+p.toUpperCase()+' API key before switching.'});settings.aiProvider=p;}settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage,aiProvider:settings.aiProvider||'gemini'});});
+app.put('/api/ai/settings',(req,res)=>{if(req.body?.type!==undefined)settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body.type)?req.body.type:'Auto choose';if(req.body?.language!==undefined)settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body.language)?req.body.language:'Hindi';settings.aiProvider='gemini';settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage,aiProvider:'gemini'});});
 app.post('/api/manual/texts', (req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
@@ -2443,17 +2444,6 @@ app.get('/api/settings', (_req, res) => {
 });
 
 
-function selectedAIProvider(){return String(settings.aiProvider||'gemini').toLowerCase()==='groq'?'groq':'gemini';}
-function hasActiveSelectedAIKey(){const p=selectedAIProvider();return(settings.apiKeys||[]).some(k=>k.secret&&k.status==='active'&&String(k.provider||'').toLowerCase().includes(p));}
-async function groqChatCompletion(key,prompt,media=null,options={}){
- const hasImage=Boolean(media?.data&&media?.mimeType&&/^image\/(jpeg|png|webp|gif)$/.test(media.mimeType));
- const model=hasImage?'qwen/qwen3.8-27b':'openai/gpt-oss-120b';
- const content=[{type:'text',text:String(prompt)}];if(hasImage)content.push({type:'image_url',image_url:{url:'data:'+media.mimeType+';base64,'+media.data.toString('base64')}});
- const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.secret},body:JSON.stringify({model,messages:[{role:'user',content}],temperature:options.temperature??0.2,max_completion_tokens:options.maxTokens??1200}),signal:AbortSignal.timeout(30000)});
- const data=await response.json().catch(()=>({}));if(!response.ok){const e=new Error(data.error?.message||'Groq HTTP '+response.status);e.statusCode=response.status;e.isQuotaError=response.status===429;throw e;}
- const reply=String(data.choices?.[0]?.message?.content||'').trim();if(!reply)throw new Error('Groq returned an empty response.');return reply;
-}
-
 function quotaResetFromGeminiError(data) {
  const details=Array.isArray(data?.error?.details)?data.error.details:[];
  const retry=details.find(item=>item['@type']==='type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
@@ -2480,19 +2470,15 @@ function markGeminiKeyFailure(key, error, statusCode = 0) {
 }
 
 async function generateGeminiWithFailover(requestBody,operation='AI request'){
- const provider=selectedAIProvider(),all=(settings.apiKeys||[]).filter(k=>String(k.provider||'').toLowerCase().includes(provider)&&k.secret),keys=all.filter(k=>k.status==='active');
- if(!keys.length)throw new Error('No ACTIVE '+provider.toUpperCase()+' API key is available. Check API Manager.');
+ const keys=(settings.apiKeys||[]).filter(k=>String(k.provider||'').toLowerCase().includes('gemini')&&k.secret&&k.status==='active');
+ if(!keys.length)throw new Error('No ACTIVE Gemini API key is available. Check API Manager.');
  const failures=[];let quotaFailures=0;
  for(const key of keys){try{
-  if(provider==='groq'){
-   const parts=requestBody.contents?.flatMap(x=>x.parts||[])||[],prompt=parts.filter(x=>typeof x.text==='string').map(x=>x.text).join('\n'),img=parts.find(x=>x.inline_data?.data&&x.inline_data?.mime_type),media=img?{data:Buffer.from(img.inline_data.data,'base64'),mimeType:img.inline_data.mime_type}:null;
-   const text=await groqChatCompletion(key,prompt,media,{temperature:requestBody.generationConfig?.temperature??0.2,maxTokens:requestBody.generationConfig?.maxOutputTokens??1200});return{data:{candidates:[{content:{parts:[{text}]}}]},key};
-  }
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(requestBody),signal:AbortSignal.timeout(30000)}),data=await response.json().catch(()=>({}));
   if(!response.ok){const error=makeProviderError(data,operation+' failed (HTTP '+response.status+').');markGeminiKeyFailure(key,error,response.status);if(response.status===429||error.isQuotaError)quotaFailures++;failures.push(key.label+': '+error.message);continue;}
   if(!data.candidates?.length){failures.push(key.label+': Gemini returned no candidate.');continue;}return{data,key};
  }catch(error){if(error?.isQuotaError)quotaFailures++;failures.push(key.label+': '+String(error.message||error));}}
- const error=new Error('All active '+provider.toUpperCase()+' keys failed for '+operation+': '+failures.join(' | '));error.allGeminiKeysExhausted=quotaFailures===keys.length;throw error;
+ const error=new Error('All active Gemini keys failed for '+operation+': '+failures.join(' | '));error.allGeminiKeysExhausted=quotaFailures===keys.length;throw error;
 }
 
 async function verifyProviderKey(provider, secret) {
@@ -2509,13 +2495,6 @@ async function verifyProviderKey(provider, secret) {
     return 'active';
   }
 
-  if(name.includes('groq')){
-   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Return exactly the text OK. Do not explain.'}],reasoning_effort:'low',temperature:0,max_completion_tokens:256}),signal:AbortSignal.timeout(20000)});
-   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||'Groq verification failed (HTTP '+response.status+').');
-   const choice=data.choices?.[0],content=String(choice?.message?.content||'').trim();
-   if(!content){const reason=choice?.finish_reason||'no completion';throw new Error('Groq returned no visible text ('+reason+'). The key was accepted, but the model test did not finish.');}
-   return 'active';
-  }
   if (name.includes('openai')) {
     const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret},signal:AbortSignal.timeout(15000)});
     const data = await response.json();
@@ -2547,7 +2526,7 @@ app.post('/api/keys/:id/check', async (req, res) => {
   res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,quotaResetAt:item.quotaResetAt,checkedAt:item.checkedAt}});
 });
 app.post('/api/keys/check-all', async (req, res) => {
-  const keys = settings.apiKeys.filter(item => item.secret && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai') || String(item.provider).toLowerCase().includes('groq')));
+  const keys = settings.apiKeys.filter(item => item.secret && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
   const results = [];
   // Sequential checks avoid flooding provider verification endpoints.
   for (const item of keys) {
