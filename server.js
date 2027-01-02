@@ -2510,8 +2510,11 @@ async function verifyProviderKey(provider, secret) {
   }
 
   if(name.includes('groq')){
-   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Reply with OK only.'}],temperature:0,max_completion_tokens:4}),signal:AbortSignal.timeout(15000)});
-   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||'Groq verification failed (HTTP '+response.status+').');if(!data.choices?.[0]?.message?.content)throw new Error('Groq did not return a valid test response.');return 'active';
+   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Return exactly the text OK. Do not explain.'}],reasoning_effort:'low',temperature:0,max_completion_tokens:256}),signal:AbortSignal.timeout(20000)});
+   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||'Groq verification failed (HTTP '+response.status+').');
+   const choice=data.choices?.[0],content=String(choice?.message?.content||'').trim();
+   if(!content){const reason=choice?.finish_reason||'no completion';throw new Error('Groq returned no visible text ('+reason+'). The key was accepted, but the model test did not finish.');}
+   return 'active';
   }
   if (name.includes('openai')) {
     const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret},signal:AbortSignal.timeout(15000)});
