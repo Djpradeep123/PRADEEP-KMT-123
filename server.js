@@ -126,7 +126,7 @@ const defaults = {
   postFormat: '',
   fontManager: { enabled: false, fontId: '1', formats: [] },
   customFonts: [],
-  apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi',
+  apiKeys: [], aiType: 'Auto choose', aiLanguage: 'Hindi', aiProvider: 'gemini',
   updatedAt: null
 };
 
@@ -853,8 +853,9 @@ function applyAiEmojiCadence(value) {
   return addMeaningMatchedEmojiCadence(value, '', POSTING_EMOJI_RULES, usedPostingEmojis);
 }
 async function generateAutoReplyWithFailover(text, senderName, directed = false, media = null, contentRetry = false, finalContentRetry = false, quotedPostText = '') {
-  const keys = (settings.apiKeys || []).filter(item => item.secret && item.status === 'active' && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
-  if (!keys.length) throw new Error('No ACTIVE Gemini/OpenAI API key is configured.');
+  const selectedProvider=selectedAIProvider();
+  const keys=(settings.apiKeys||[]).filter(item=>item.secret&&item.status==='active'&&String(item.provider).toLowerCase().includes(selectedProvider));
+  if (!keys.length) throw new Error('No ACTIVE '+selectedProvider.toUpperCase()+' API key is configured. Add and verify one in API Manager.');
   // L Font OFF uses the bot's default Hindi reply language.
   // L Font ON uses the language selected inside Font Manager.
   const lFontEnabled = settings.fontManager?.enabled === true;
@@ -929,6 +930,8 @@ async function generateAutoReplyWithFailover(text, senderName, directed = false,
           throw error;
         }
         reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
+      } else if (provider.includes('groq')) {
+        reply=await groqChatCompletion(key,prompt,media,{temperature:lFontEnabled?0:0.7,maxTokens:220});
       } else if (provider.includes('openai')) {
         const content = [{ type: 'text', text: prompt }];
         if (media?.data && media?.mimeType && /^image\/(jpeg|png|webp|gif)$/.test(media.mimeType)) {
@@ -1719,7 +1722,7 @@ async function runContentPostingCycle() {
   const now = Date.now();
   const item = contentLibrary.find(entry => ['pending','ready','sending'].includes(entry.status) || (entry.status === 'error' && (!entry.nextRetryAt || new Date(entry.nextRetryAt).getTime() <= now)));
   if (item && !item.caption) {
-    const hasActiveGeminiKey = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+    const hasActiveGeminiKey = hasActiveSelectedAIKey();
     if (!hasActiveGeminiKey) {
       stopPostingMode('content', 'Content OCR के लिए कोई ACTIVE Gemini API key उपलब्ध नहीं है। API Manager में key ठीक करके दोबारा चालू करें।');
       return;
@@ -1729,7 +1732,7 @@ async function runContentPostingCycle() {
   contentPostingBusy = true;
   try {
     if (!item.caption) {
-      const geminiKeysAvailable = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+      const geminiKeysAvailable = hasActiveSelectedAIKey();
       if (!geminiKeysAvailable) throw new Error('API Manager में कोई ACTIVE Gemini key नहीं मिली। API Manager में keys का status जाँचें।');
       const imageBuffer = await fs.promises.readFile(path.join(CONTENT_DIR, item.filename));
       const mime = ({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif'})[path.extname(item.filename)] || 'image/jpeg';
@@ -1779,7 +1782,7 @@ async function runContentPostingCycle() {
 
 
 app.get('/api/manual/texts', (_req,res)=>res.json({total:manualTexts.length}));
-app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage});});
+app.put('/api/ai/settings',(req,res)=>{settings.aiType=['Auto choose','Shayari','Jokes'].includes(req.body?.type)?req.body.type:'Auto choose';settings.aiLanguage=['Hindi','Hinglish','English'].includes(req.body?.language)?req.body.language:'Hindi';if(req.body?.provider!==undefined){const p=String(req.body.provider).toLowerCase();if(!['gemini','groq'].includes(p))return res.status(400).json({ok:false,error:'Choose Gemini or Groq.'});if(!settings.apiKeys.some(k=>k.secret&&k.status==='active'&&String(k.provider||'').toLowerCase().includes(p)))return res.status(409).json({ok:false,error:'Add and verify an ACTIVE '+p.toUpperCase()+' API key before switching.'});settings.aiProvider=p;}settings.updatedAt=new Date().toISOString();writeSettings(settings);res.set('Cache-Control','no-store');res.json({ok:true,aiType:settings.aiType,aiLanguage:settings.aiLanguage,aiProvider:settings.aiProvider||'gemini'});});
 app.post('/api/manual/texts', (req,res)=>{
   const incoming=Array.isArray(req.body?.items)?req.body.items:[];
   const seen=new Set(manualTexts.map(x=>String(x).trim().toLocaleLowerCase()));
@@ -1965,7 +1968,7 @@ function isFbaNearDuplicate(candidate, history) {
   return false;
 }
 async function generateFbaContent() {
-  const activeGemini = settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active');
+  const activeGemini = hasActiveSelectedAIKey();
   if (!activeGemini) { const error = new Error('FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।'); error.missingGeminiKey = true; throw error; }
   const language = ['Hindi','Hinglish','English'].includes(settings.aiLanguage) ? settings.aiLanguage : 'Hindi';
   const languageRule = language === 'Hindi' ? 'Write only natural Hindi in Devanagari.' : language === 'Hinglish' ? 'Write natural Hinglish using BOTH scripts: Hindi words in Devanagari and common English words in English/Latin letters. Do not transliterate all Hindi into Roman letters or write the whole post in English. Keep a natural, balanced mix.' : 'Write only natural English.';
@@ -2439,6 +2442,18 @@ app.get('/api/settings', (_req, res) => {
   res.json(safe);
 });
 
+
+function selectedAIProvider(){return String(settings.aiProvider||'gemini').toLowerCase()==='groq'?'groq':'gemini';}
+function hasActiveSelectedAIKey(){const p=selectedAIProvider();return(settings.apiKeys||[]).some(k=>k.secret&&k.status==='active'&&String(k.provider||'').toLowerCase().includes(p));}
+async function groqChatCompletion(key,prompt,media=null,options={}){
+ const hasImage=Boolean(media?.data&&media?.mimeType&&/^image\/(jpeg|png|webp|gif)$/.test(media.mimeType));
+ const model=hasImage?'meta-llama/llama-4-scout-17b-16e-instruct':'llama-3.3-70b-versatile';
+ const content=[{type:'text',text:String(prompt)}];if(hasImage)content.push({type:'image_url',image_url:{url:'data:'+media.mimeType+';base64,'+media.data.toString('base64')}});
+ const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.secret},body:JSON.stringify({model,messages:[{role:'user',content}],temperature:options.temperature??0.2,max_completion_tokens:options.maxTokens??1200}),signal:AbortSignal.timeout(30000)});
+ const data=await response.json().catch(()=>({}));if(!response.ok){const e=new Error(data.error?.message||'Groq HTTP '+response.status);e.statusCode=response.status;e.isQuotaError=response.status===429;throw e;}
+ const reply=String(data.choices?.[0]?.message?.content||'').trim();if(!reply)throw new Error('Groq returned an empty response.');return reply;
+}
+
 function quotaResetFromGeminiError(data) {
  const details=Array.isArray(data?.error?.details)?data.error.details:[];
  const retry=details.find(item=>item['@type']==='type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
@@ -2463,47 +2478,23 @@ function markGeminiKeyFailure(key, error, statusCode = 0) {
   settings.updatedAt = new Date().toISOString();
   writeSettings(settings);
 }
-async function generateGeminiWithFailover(requestBody, operation = 'Gemini request') {
-  const allKeys = (settings.apiKeys || []).filter(key =>
-    String(key.provider).toLowerCase().includes('gemini') && key.secret
-  );
-  const keys = allKeys.filter(key => key.status === 'active');
-  if (!keys.length) {
-    const error = new Error('No ACTIVE Gemini API key is available. Check API Manager.');
-    error.allGeminiKeysExhausted = allKeys.length > 0 && allKeys.every(key => key.status === 'quota-exceeded');
-    throw error;
+
+async function generateGeminiWithFailover(requestBody,operation='AI request'){
+ const provider=selectedAIProvider(),all=(settings.apiKeys||[]).filter(k=>String(k.provider||'').toLowerCase().includes(provider)&&k.secret),keys=all.filter(k=>k.status==='active');
+ if(!keys.length)throw new Error('No ACTIVE '+provider.toUpperCase()+' API key is available. Check API Manager.');
+ const failures=[];let quotaFailures=0;
+ for(const key of keys){try{
+  if(provider==='groq'){
+   const parts=requestBody.contents?.flatMap(x=>x.parts||[])||[],prompt=parts.filter(x=>typeof x.text==='string').map(x=>x.text).join('\n'),img=parts.find(x=>x.inline_data?.data&&x.inline_data?.mime_type),media=img?{data:Buffer.from(img.inline_data.data,'base64'),mimeType:img.inline_data.mime_type}:null;
+   const text=await groqChatCompletion(key,prompt,media,{temperature:requestBody.generationConfig?.temperature??0.2,maxTokens:requestBody.generationConfig?.maxOutputTokens??1200});return{data:{candidates:[{content:{parts:[{text}]}}]},key};
   }
-  const failures = [];
-  let quotaFailures = 0;
-  for (const key of keys) {
-    try {
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key.secret), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(30000)
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const error = makeProviderError(data, operation + ' failed (HTTP ' + response.status + ').');
-        markGeminiKeyFailure(key, error, response.status);
-        if (response.status === 429 || error.isQuotaError) quotaFailures++;
-        failures.push(key.label + ': ' + error.message);
-        continue;
-      }
-      if (!data.candidates?.length) {
-        failures.push(key.label + ': Gemini returned no candidate.');
-        continue;
-      }
-      return { data, key };
-    } catch (error) {
-      failures.push(key.label + ': ' + String(error.message || error));
-    }
-  }
-  const error = new Error('All active Gemini keys failed for ' + operation + ': ' + failures.join(' | '));
-  error.allGeminiKeysExhausted = quotaFailures === keys.length;
-  throw error;
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key.secret),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(requestBody),signal:AbortSignal.timeout(30000)}),data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=makeProviderError(data,operation+' failed (HTTP '+response.status+').');markGeminiKeyFailure(key,error,response.status);if(response.status===429||error.isQuotaError)quotaFailures++;failures.push(key.label+': '+error.message);continue;}
+  if(!data.candidates?.length){failures.push(key.label+': Gemini returned no candidate.');continue;}return{data,key};
+ }catch(error){if(error?.isQuotaError)quotaFailures++;failures.push(key.label+': '+String(error.message||error));}}
+ const error=new Error('All active '+provider.toUpperCase()+' keys failed for '+operation+': '+failures.join(' | '));error.allGeminiKeysExhausted=quotaFailures===keys.length;throw error;
 }
+
 async function verifyProviderKey(provider, secret) {
   const name = provider.toLowerCase();
   if (name.includes('gemini')) {
@@ -2516,6 +2507,11 @@ async function verifyProviderKey(provider, secret) {
     if (!response.ok) throw makeProviderError(data, 'Gemini verification failed.');
     if (!data.candidates?.length) throw new Error('Gemini did not return a valid test response.');
     return 'active';
+  }
+
+  if(name.includes('groq')){
+   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'llama-3.3-70b-versatile',messages:[{role:'user',content:'Reply with OK only.'}],temperature:0,max_completion_tokens:4}),signal:AbortSignal.timeout(15000)});
+   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||'Groq verification failed (HTTP '+response.status+').');if(!data.choices?.[0]?.message?.content)throw new Error('Groq did not return a valid test response.');return 'active';
   }
   if (name.includes('openai')) {
     const response = await fetch('https://api.openai.com/v1/models', {headers:{Authorization:'Bearer '+secret},signal:AbortSignal.timeout(15000)});
@@ -2548,7 +2544,7 @@ app.post('/api/keys/:id/check', async (req, res) => {
   res.json({ok:true,key:{id:item.id,label:item.label,provider:item.provider,status:item.status,healthMessage:item.healthMessage,quotaResetAt:item.quotaResetAt,checkedAt:item.checkedAt}});
 });
 app.post('/api/keys/check-all', async (req, res) => {
-  const keys = settings.apiKeys.filter(item => item.secret && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai')));
+  const keys = settings.apiKeys.filter(item => item.secret && (String(item.provider).toLowerCase().includes('gemini') || String(item.provider).toLowerCase().includes('openai') || String(item.provider).toLowerCase().includes('groq')));
   const results = [];
   // Sequential checks avoid flooding provider verification endpoints.
   for (const item of keys) {
@@ -2589,7 +2585,7 @@ function validatePostingMode(mode) {
   if (mode === 'fba') {
     if (!Array.isArray(settings.fbaGroups) || settings.fbaGroups.length === 0) return 'पहले FBA Groups में कम से कम एक Group चुनकर Save करें।';
     if (settings.fbaWatermarkEnabled !== false && !String(settings.watermark || '').trim()) return 'FBA Watermark ON है, लेकिन Global Watermark खाली है। FBA Watermark OFF करें या Global Watermark सेव करें।';
-    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।';
+    if (!hasActiveSelectedAIKey()) return 'FBA के लिए API Manager में ACTIVE Gemini key जरूरी है।';
     return null;
   }
   if (!Array.isArray(settings.postingGroups) || settings.postingGroups.length === 0) return 'कोई Posting Group चुना नहीं है। पहले Groups चुनें।';
@@ -2601,12 +2597,12 @@ function validatePostingMode(mode) {
   }
   if (mode === 'content') {
     if (!contentLibrary.length) return 'Content Photo Library खाली है। पहले Content Photos जोड़ें।';
-    if (!settings.apiKeys.some(key => String(key.provider).toLowerCase().includes('gemini') && key.secret && key.status === 'active')) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
+    if (!hasActiveSelectedAIKey()) return 'API Manager में verified ACTIVE Gemini key जरूरी है।';
     if (!contentLibrary.some(item => ['pending','ready','sending','error','no-text'].includes(item.status))) return 'Content Library में भेजने के लिए कोई pending photo नहीं है।';
     return null;
   }
   if (mode === 'manual') { if(!photoLibrary.length)return 'Manual Photo Library खाली है।'; if(!manualTexts.length)return 'Manual Shayari/Jokes TXT खाली है।'; return null; }
-  if (mode === 'ai') { if(!photoLibrary.length)return 'Shared Photo Library खाली है।'; if(!settings.apiKeys.some(key=>String(key.provider).toLowerCase().includes('gemini')&&key.secret&&key.status==='active'))return 'AI Posting के लिए API Manager में ACTIVE Gemini key जरूरी है।'; return null; }
+  if (mode === 'ai') { if(!photoLibrary.length)return 'Shared Photo Library खाली है।'; if(!hasActiveSelectedAIKey())return 'AI Posting के लिए API Manager में ACTIVE Gemini key जरूरी है।'; return null; }
   if (mode === 'media') { if(!mediaLibrary.length)return 'Media Library खाली है। पहले फोटो/वीडियो जोड़ें।'; return null; }
   return null;
 }
