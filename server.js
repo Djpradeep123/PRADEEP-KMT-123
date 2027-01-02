@@ -2447,7 +2447,7 @@ function selectedAIProvider(){return String(settings.aiProvider||'gemini').toLow
 function hasActiveSelectedAIKey(){const p=selectedAIProvider();return(settings.apiKeys||[]).some(k=>k.secret&&k.status==='active'&&String(k.provider||'').toLowerCase().includes(p));}
 async function groqChatCompletion(key,prompt,media=null,options={}){
  const hasImage=Boolean(media?.data&&media?.mimeType&&/^image\/(jpeg|png|webp|gif)$/.test(media.mimeType));
- const model=hasImage?'meta-llama/llama-4-scout-17b-16e-instruct':'llama-3.3-70b-versatile';
+ const model=hasImage?'qwen/qwen3.8-27b':'openai/gpt-oss-120b';
  const content=[{type:'text',text:String(prompt)}];if(hasImage)content.push({type:'image_url',image_url:{url:'data:'+media.mimeType+';base64,'+media.data.toString('base64')}});
  const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.secret},body:JSON.stringify({model,messages:[{role:'user',content}],temperature:options.temperature??0.2,max_completion_tokens:options.maxTokens??1200}),signal:AbortSignal.timeout(30000)});
  const data=await response.json().catch(()=>({}));if(!response.ok){const e=new Error(data.error?.message||'Groq HTTP '+response.status);e.statusCode=response.status;e.isQuotaError=response.status===429;throw e;}
@@ -2510,7 +2510,7 @@ async function verifyProviderKey(provider, secret) {
   }
 
   if(name.includes('groq')){
-   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'llama-3.3-70b-versatile',messages:[{role:'user',content:'Reply with OK only.'}],temperature:0,max_completion_tokens:4}),signal:AbortSignal.timeout(15000)});
+   const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},body:JSON.stringify({model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Reply with OK only.'}],temperature:0,max_completion_tokens:4}),signal:AbortSignal.timeout(15000)});
    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error?.message||'Groq verification failed (HTTP '+response.status+').');if(!data.choices?.[0]?.message?.content)throw new Error('Groq did not return a valid test response.');return 'active';
   }
   if (name.includes('openai')) {
