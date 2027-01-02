@@ -80,6 +80,11 @@ function updateApiHealth(data) {
     ? total + ' key(s) registered · ' + active + ' active · ' + problem + ' need attention. Live checks depend on provider verification being connected.'
     : 'No API keys are registered. Provider verification and live quota monitoring are not connected yet.';
 }
+
+async function refreshAIProviderButtons(provider){const active=provider||'gemini',g=$('#select-gemini-provider'),q=$('#select-groq-provider'),st=$('#ai-provider-status');if(g){g.className=active==='gemini'?'primary-button':'secondary-button';g.setAttribute('aria-pressed',active==='gemini'?'true':'false');}if(q){q.className=active==='groq'?'primary-button':'secondary-button';q.setAttribute('aria-pressed',active==='groq'?'true':'false');}if(st)st.textContent='Currently active: '+active.toUpperCase()+' · The other provider is OFF.';}
+async function setAIProvider(provider){const st=$('#ai-provider-status'),bs=[$('#select-gemini-provider'),$('#select-groq-provider')];bs.forEach(b=>{if(b)b.disabled=true;});try{const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider})}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not change AI provider.');await refreshAIProviderButtons(d.aiProvider||provider);showToast(d.aiProvider.toUpperCase()+' is now active.');}catch(e){if(st)st.textContent=e.message||'Could not change AI provider.';showToast(e.message||'Provider switch failed.','error');}finally{bs.forEach(b=>{if(b)b.disabled=false;});}}
+$('#select-gemini-provider')?.addEventListener('click',()=>setAIProvider('gemini'));$('#select-groq-provider')?.addEventListener('click',()=>setAIProvider('groq'));
+
 async function loadSettings() {
   try {
     const response = await fetch('/api/settings',{cache:'no-store'});
@@ -101,6 +106,7 @@ async function loadSettings() {
     $('#auto-reply-percentage').value = data.autoReplyPercentage ?? 100;
     $('#auto-reply-percentage-value').textContent = (data.autoReplyPercentage ?? 100) + '%';
     updateApiHealth(data);
+    await refreshAIProviderButtons(data.aiProvider||'gemini');
     window.savedGroupSettings = { postingGroups: data.postingGroups || [], autoReplyGroups: data.autoReplyGroups || [], fbaGroups: data.fbaGroups || [] };
     if($('#fba-gap')) $('#fba-gap').value = data.fbaGapSeconds ?? 10;
     if($('#fba-gap-value')) $('#fba-gap-value').textContent = (data.fbaGapSeconds ?? 10) + ' sec';
