@@ -815,30 +815,37 @@ if (checkAllApisButton) checkAllApisButton.addEventListener('click', async () =>
     checkAllApisButton.textContent = 'Check All API Keys';
   }
 });
+
 async function renderApiKeys(){
  try{
-  const r=await fetch('/api/settings',{cache:'no-store'}),d=await r.json(),list=$('#api-key-list');if(!list)return;list.replaceChildren();
-  const keys=Array.isArray(d.apiKeys)?d.apiKeys:[];
+  const response=await fetch('/api/settings',{cache:'no-store'}),data=await response.json();
+  const keys=Array.isArray(data.apiKeys)?data.apiKeys:[];
+  const lists={gemini:$('#api-key-list-gemini'),groq:$('#api-key-list-groq'),other:$('#api-key-list-other')};
+  Object.values(lists).forEach(list=>{if(list)list.replaceChildren();});
+  function groupFor(key){const provider=String(key.provider||'').toLowerCase();return provider.includes('groq')?'groq':provider.includes('gemini')?'gemini':'other';}
+  function addEmpty(list,label){if(!list)return;const empty=document.createElement('p');empty.className='small muted';empty.textContent=label+' में अभी कोई API key नहीं जोड़ी गई है।';list.append(empty);}
   keys.forEach(key=>{
+   const group=groupFor(key),list=lists[group];if(!list)return;
    const status=apiKeyStatus(key),row=document.createElement('article');row.className='api-key-card';
    const top=document.createElement('div');top.className='api-key-card-top';
    const name=document.createElement('strong');name.className='api-key-name';name.textContent=key.label||'API Key';
    const pill=document.createElement('span');pill.className='api-key-status '+status.tone;pill.textContent=status.label;top.append(name,pill);
    const provider=document.createElement('div');provider.className='api-key-provider';provider.textContent=key.provider||'Provider';
    const hint=document.createElement('p');hint.className='api-key-hint';hint.textContent=status.hint;
-   const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Google did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
+   const timer=document.createElement('p');timer.className='api-key-countdown';timer.dataset.resetAt=key.quotaResetAt||'';timer.textContent=key.quotaResetAt?'Retry available in —':'Provider did not provide a retry time · tap Check';timer.hidden=status.label!=='QUOTA LIMIT';
    const actions=document.createElement('div');actions.className='api-key-actions';
    const check=document.createElement('button');check.type='button';check.className='text-button';check.textContent='Check';
    check.addEventListener('click',async()=>{check.disabled=true;check.textContent='Checking…';try{const rr=await fetch('/api/keys/'+encodeURIComponent(key.id)+'/check',{method:'POST'}),dd=await rr.json();if(!rr.ok)throw new Error(dd.error||'Check failed');await renderApiKeys();}catch{showToast('Key check नहीं हो पाया। बाद में फिर कोशिश करें।','error');check.disabled=false;check.textContent='Check';}});
    const remove=document.createElement('button');remove.type='button';remove.className='danger-button';remove.textContent='Remove';
    remove.addEventListener('click',async()=>{if(!await showConfirm({title:'Remove API key?',message:'इस key का इस्तेमाल AI फीचर्स नहीं कर पाएँगे।',confirmText:'Remove',danger:true}))return;const rr=await fetch('/api/keys/'+encodeURIComponent(key.id),{method:'DELETE'}),result=await rr.json();if(!rr.ok){showToast(result.error||'Remove failed','error');return;}await loadSettings();await renderApiKeys();});
-   actions.append(check,remove);row.append(top,provider);row.append(hint,timer,actions);list.append(row);
+   actions.append(check,remove);row.append(top,provider,hint,timer,actions);list.append(row);
   });
+  addEmpty(lists.gemini,'Gemini');addEmpty(lists.groq,'Groq');addEmpty(lists.other,'Other provider');
   const active=keys.filter(k=>k.status==='active').length,problem=keys.filter(k=>['invalid','quota-exceeded','needs-attention'].includes(String(k.status||'').toLowerCase())).length;
   $('#api-total').textContent=keys.length;$('#api-active').textContent=active;$('#api-problem').textContent=problem;$('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
-  if(!list.children.length){const empty=document.createElement('p');empty.className='small muted';empty.textContent='अभी कोई API key नहीं जोड़ी गई है।';list.append(empty);}
- }catch{}
+ }catch(error){console.error('API key list render failed:',error);}
 }
+
 $('#add-api').addEventListener('click', async () => {
   const provider = $('#api-provider').value;
   const secret = $('#api-secret').value.trim();
