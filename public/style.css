@@ -266,23 +266,23 @@ body.modal-open{overflow:hidden}
 
 .live-events-card{margin-top:12px}.live-bot-events{display:grid;gap:7px;max-height:190px;overflow:auto}.live-event{display:flex;gap:9px;align-items:flex-start;border-top:1px solid var(--line);padding-top:7px;font-size:11px}.live-event time{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}.live-event strong{display:block;font-size:10px}.live-event p{margin:2px 0 0;color:var(--muted);overflow-wrap:anywhere}
 
-/* Compact API Manager key cards */
-.api-key-list{display:grid;gap:10px;margin-top:16px}
-.api-key-card{min-width:0;padding:14px;border:1px solid var(--border,rgba(255,255,255,.10));border-radius:16px;background:rgba(8,15,25,.42);display:grid;gap:7px}
-.api-key-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.api-key-name{font-size:15px;font-weight:700}
-.api-key-provider{font-size:12px;color:var(--muted,#9aa8b8)}
-.api-key-status{flex:0 0 auto;padding:5px 9px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.04em}
+/* Separate, spacious API key cards: each key has its own Check and Remove actions. */
+.api-key-list{display:grid;gap:14px;margin-top:18px}
+.api-key-card{min-width:0;min-height:190px;padding:20px 22px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:20px;background:rgba(8,15,25,.48);display:grid;grid-template-rows:auto auto 1fr auto;gap:12px}
+.api-key-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.api-key-name{font-size:18px;font-weight:750}
+.api-key-provider{font-size:14px;color:var(--muted,#9aa8b8)}
+.api-key-status{flex:0 0 auto;padding:7px 12px;border-radius:999px;font-size:11px;font-weight:850;letter-spacing:.04em}
 .api-key-status.active{color:#72e0b5;background:rgba(50,205,150,.13)}
 .api-key-status.warning{color:#ffd27a;background:rgba(240,174,55,.14)}
 .api-key-status.danger{color:#ff9ca5;background:rgba(220,75,90,.14)}
 .api-key-status.muted{color:#b5c0ce;background:rgba(160,175,195,.12)}
-.api-key-hint{margin:0;font-size:12px;line-height:1.45;color:var(--muted,#9aa8b8);overflow-wrap:anywhere}
-.api-key-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:3px}
-.api-key-actions button{min-height:36px;padding:7px 13px;border-radius:10px;font-size:12px}
-.api-key-actions .danger-button{background:rgba(190,65,75,.16);color:#ffabb2;border:1px solid rgba(220,90,100,.18)}
-
+.api-key-hint{margin:0;font-size:14px;line-height:1.5;color:var(--muted,#9aa8b8);overflow-wrap:anywhere}
+.api-key-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:8px}
+.api-key-actions button{min-height:44px;padding:9px 18px;border-radius:12px;font-size:14px;font-weight:750}
+.api-key-actions .danger-button{background:rgba(190,65,75,.16);color:#ffabb2;border:1px solid rgba(220,90,100,.22)}
 .api-key-countdown{margin:0;color:#ffd27a;font-size:13px;font-weight:750;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.api-key-card{min-height:180px;padding:18px;border-radius:18px}.api-key-actions{gap:9px}.api-key-actions button{min-height:42px;padding:8px 15px}}
 
 /* L Custom Font Manager */
 .top-actions{display:flex;align-items:center;gap:12px}.font-modal-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(3,8,13,.78);display:grid;place-items:center;padding:14px}.font-modal-backdrop[hidden]{display:none}.font-modal{width:min(760px,100%);max-height:min(88vh,850px);overflow:auto;background:#151d28;border:1px solid #344454;border-radius:20px;padding:18px;box-shadow:0 24px 80px #0009}.font-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.font-modal-head h2{margin:5px 0;font-size:22px}.font-modal-head p{margin:5px 0 12px}.font-enable{display:flex;align-items:center;gap:9px;padding:11px;background:#0e151e;border:1px solid var(--line);border-radius:11px;font-size:13px}.font-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}.font-option{display:flex;flex-direction:column;gap:7px;min-width:0;padding:11px;background:#0e151e;border:1px solid var(--line);border-radius:12px;cursor:pointer}.font-option:has(input:checked){border-color:var(--green);background:#102820}.font-option input{accent-color:var(--green)}.font-option-title{font-size:11px;font-weight:800;color:var(--green)}.font-sample{font-size:13px;line-height:1.55;overflow-wrap:anywhere;max-height:100px;overflow:auto}.font-format-box{margin-top:14px;padding:13px;border:1px solid var(--line);border-radius:12px}.font-format-box>strong{font-size:13px}.font-format-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.font-format-grid label{font-size:11px;color:var(--muted)}.font-format-grid input{accent-color:var(--green)}.font-modal-actions{display:flex;justify-content:flex-end;margin-top:12px}.font-modal-actions button:disabled{opacity:.6;cursor:wait}@media(max-width:560px){.top-actions{align-items:flex-end;flex-direction:column;gap:5px}.top-actions .secondary-button{padding:7px 9px;font-size:10px}.font-modal{padding:13px}.font-grid{grid-template-columns:1fr}.font-modal-head h2{font-size:18px}.font-format-grid{grid-template-columns:1fr 1fr}}
