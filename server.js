@@ -134,9 +134,14 @@ function readSettings() {
   try {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
     const merged = { ...defaults, ...saved };
-    merged.apiKeys = (Array.isArray(merged.apiKeys) ? merged.apiKeys : [])
-      .filter(item => !String(item?.provider || '').toLowerCase().includes('groq'));
+    const savedKeys = Array.isArray(merged.apiKeys) ? merged.apiKeys : [];
+    merged.apiKeys = savedKeys.filter(item =>
+      ['google gemini', 'gemini', 'openai', 'other'].includes(String(item?.provider || '').trim().toLowerCase())
+    );
     merged.aiProvider = 'gemini';
+    if (merged.apiKeys.length !== savedKeys.length || String(saved.aiProvider || 'gemini') !== 'gemini') {
+      writeSettings(merged);
+    }
     return merged;
   } catch {
     return structuredClone(defaults);
@@ -2506,7 +2511,8 @@ async function verifyProviderKey(provider, secret) {
 app.post('/api/keys', async (req, res) => {
   const provider = String(req.body?.provider || '').trim().slice(0, 40);
   const secret = String(req.body?.secret || '').trim();
-  if (!provider || secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Provider और valid API key जरूरी हैं।' });
+  if (!['google gemini','gemini','openai','other'].includes(provider.toLowerCase())) return res.status(400).json({ error: 'यह API provider समर्थित नहीं है।' });
+  if (secret.length < 10 || secret.length > 500) return res.status(400).json({ error: 'Valid API key जरूरी है।' });
   if (settings.apiKeys.some(item => String(item.provider).toLowerCase() === provider.toLowerCase() && String(item.secret).trim() === secret)) return res.status(409).json({ error: 'DUPLICATE KEY: यह API key पहले से जुड़ी हुई है। इसे दोबारा add नहीं किया गया।' });
   const prefix = provider.toLowerCase().includes('gemini') ? 'Gemini' : (provider.toLowerCase().includes('openai') ? 'OpenAI' : 'API');
   const label = prefix + ' ' + (settings.apiKeys.filter(item => item.provider === provider).length + 1);
