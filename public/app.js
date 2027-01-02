@@ -81,9 +81,7 @@ function updateApiHealth(data) {
     : 'No API keys are registered. Provider verification and live quota monitoring are not connected yet.';
 }
 
-async function refreshAIProviderButtons(provider){const active=provider||'gemini',g=$('#select-gemini-provider'),q=$('#select-groq-provider'),st=$('#ai-provider-status');if(g){g.className=active==='gemini'?'primary-button':'secondary-button';g.setAttribute('aria-pressed',active==='gemini'?'true':'false');}if(q){q.className=active==='groq'?'primary-button':'secondary-button';q.setAttribute('aria-pressed',active==='groq'?'true':'false');}if(st)st.textContent='Currently active: '+active.toUpperCase()+' · The other provider is OFF.';}
-async function setAIProvider(provider){const st=$('#ai-provider-status'),bs=[$('#select-gemini-provider'),$('#select-groq-provider')];bs.forEach(b=>{if(b)b.disabled=true;});try{const r=await fetch('/api/ai/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider})}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not change AI provider.');await refreshAIProviderButtons(d.aiProvider||provider);showToast(d.aiProvider.toUpperCase()+' is now active.');}catch(e){if(st)st.textContent=e.message||'Could not change AI provider.';showToast(e.message||'Provider switch failed.','error');}finally{bs.forEach(b=>{if(b)b.disabled=false;});}}
-$('#select-gemini-provider')?.addEventListener('click',()=>setAIProvider('gemini'));$('#select-groq-provider')?.addEventListener('click',()=>setAIProvider('groq'));
+async function refreshAIProviderButtons(){const st=$('#ai-provider-status');if(st)st.textContent='Active AI provider: GEMINI.';}
 
 async function loadSettings() {
   try {
@@ -820,9 +818,9 @@ async function renderApiKeys(){
  try{
   const response=await fetch('/api/settings',{cache:'no-store'}),data=await response.json();
   const keys=Array.isArray(data.apiKeys)?data.apiKeys:[];
-  const lists={gemini:$('#api-key-list-gemini'),groq:$('#api-key-list-groq'),other:$('#api-key-list-other')};
+  const lists={gemini:$('#api-key-list-gemini'),other:$('#api-key-list-other')};
   Object.values(lists).forEach(list=>{if(list)list.replaceChildren();});
-  function groupFor(key){const provider=String(key.provider||'').toLowerCase();return provider.includes('groq')?'groq':provider.includes('gemini')?'gemini':'other';}
+  function groupFor(key){const provider=String(key.provider||'').toLowerCase();return provider.includes('gemini')?'gemini':'other';}
   function addEmpty(list,label){if(!list)return;const empty=document.createElement('p');empty.className='small muted';empty.textContent=label+' में अभी कोई API key नहीं जोड़ी गई है।';list.append(empty);}
   keys.forEach(key=>{
    const group=groupFor(key),list=lists[group];if(!list)return;
@@ -840,7 +838,7 @@ async function renderApiKeys(){
    remove.addEventListener('click',async()=>{if(!await showConfirm({title:'Remove API key?',message:'इस key का इस्तेमाल AI फीचर्स नहीं कर पाएँगे।',confirmText:'Remove',danger:true}))return;const rr=await fetch('/api/keys/'+encodeURIComponent(key.id),{method:'DELETE'}),result=await rr.json();if(!rr.ok){showToast(result.error||'Remove failed','error');return;}await loadSettings();await renderApiKeys();});
    actions.append(check,remove);row.append(top,provider,hint,timer,actions);list.append(row);
   });
-  addEmpty(lists.gemini,'Gemini');addEmpty(lists.groq,'Groq');addEmpty(lists.other,'Other provider');
+  addEmpty(lists.gemini,'Gemini');addEmpty(lists.other,'Other provider');
   const active=keys.filter(k=>k.status==='active').length,problem=keys.filter(k=>['invalid','quota-exceeded','needs-attention'].includes(String(k.status||'').toLowerCase())).length;
   $('#api-total').textContent=keys.length;$('#api-active').textContent=active;$('#api-problem').textContent=problem;$('#api-percent').textContent=(keys.length?Math.round(active/keys.length*100):0)+'%';
  }catch(error){console.error('API key list render failed:',error);}
